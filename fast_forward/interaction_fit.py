@@ -355,7 +355,11 @@ class InteractionFitter:
 
     @property
     def dihedrals(self):
-        return getattr(self, "__dihedrals", [])
+        # self.__dihedrals, not getattr(self, "__dihedrals"): the attribute is
+        # stored under its mangled name (_InteractionFitter__dihedrals), so a
+        # string lookup always missed it and returned [], and no angle ever
+        # counted as part of a dihedral (never written as type 10)
+        return self.__dihedrals or []
 
     @dihedrals.setter
     def dihedrals(self, interaction_groups):
