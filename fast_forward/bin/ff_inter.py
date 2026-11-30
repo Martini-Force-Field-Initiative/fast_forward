@@ -78,7 +78,7 @@ def main():
     parser.add_argument('-max-angle-fc', dest='max_angle_fc', default=600, type=float,
                         help="Maximum force constant (kJ/mol/rad^2) for angles; larger fitted values are capped. "
                              "Fitted values above 250 (or above the cap, if lower) raise a warning")
-    parser.add_argument('-temperature', dest='temperature', type=int, default=310,
+    parser.add_argument('-temperature', dest='temperature', type=float, default=310,
                         help='Temperature to use in Boltzmann inversion')
     parser.add_argument('-precision', dest='precision', default=3, type=int,
                         help='Precision of variables written to itp')
