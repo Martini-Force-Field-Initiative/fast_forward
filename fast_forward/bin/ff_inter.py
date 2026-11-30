@@ -75,7 +75,7 @@ def main():
                         dest="plot_data", help="Save a pickle file containing the input data for the plots")
     parser.add_argument('-constraints', dest='constraint_convert', default=10000, type=int,
                         help="Force constant above which to convert bonds to constraints")
-    parser.add_argument('-temperature', dest='temperature', type=int, default=310,
+    parser.add_argument('-temperature', dest='temperature', type=float, default=310,
                         help='Temperature to use in Boltzmann inversion')
     parser.add_argument('-precision', dest='precision', default=3, type=int,
                         help='Precision of variables written to itp')
