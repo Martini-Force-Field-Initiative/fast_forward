@@ -105,7 +105,7 @@ class InteractionFitter:
         ----------
         precision: int
             precision to round values to for writing
-        temperature: int
+        temperature: float
             temperature of interaction distribution in boltzmann inversion
         constraint_converter: int
             threshold above which to convert bonds to constraints
