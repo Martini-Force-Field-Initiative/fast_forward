@@ -13,6 +13,83 @@ from vermouth.molecule import Interaction
 
 # fitted angle force constants (kJ/mol/rad^2) above this (or above the cap, if lower) raise a warning
 ANGLE_FC_WARNING = 250
+# a quartic (type 6) angle replaces the harmonic one only if its AIC is lower by more than this
+QUARTIC_AIC_MARGIN = 10
+# bins below this fraction of the peak are too poorly sampled to Boltzmann-invert
+QUARTIC_MIN_REL_PROB = 1e-3
+QUARTIC_MIN_BINS = 10
+
+
+def _aic(y, model, n_params):
+    """Akaike information criterion of a least-squares fit."""
+    n = len(y)
+    rss = max(np.sum((y - model) ** 2), np.finfo(float).tiny)
+    return n * np.log(rss / n) + 2 * n_params
+
+
+def _quartic_angle_potential(x_deg, theta0, coeffs):
+    """GROMACS type 6 potential: sum_n C_n (theta - theta0)^n, theta - theta0 in rad."""
+    d = np.deg2rad(x_deg - theta0)
+    return sum(c * d ** n for n, c in enumerate(coeffs))
+
+
+def _quartic_angle_distribution(x_deg, theta0, coeffs, kT, norm):
+    """Angle distribution sin(theta) exp(-V/kT) of a type 6 potential, scaled to sum to norm."""
+    v = _quartic_angle_potential(x_deg, theta0, coeffs)
+    p = np.sin(np.deg2rad(x_deg)) * np.exp(-(v - v.min()) / kT)
+    return p * norm / p.sum()
+
+
+def _quartic_angle_fitter(x, y, kT, precision):
+    """
+    Fit a GROMACS quartic angle (type 6) potential to an angle distribution
+    by Boltzmann inversion, V = -kT ln(P / sin(theta)).
+
+    Parameters
+    ----------
+    x: :class:`~numpy.ndarray`
+        bin centres in degrees
+    y: :class:`~numpy.ndarray`
+        probability density of the angle
+    kT: float
+        thermal energy in kJ/mol
+    precision: int
+        number of decimals to round the parameters to
+
+    Returns
+    -------
+    (theta0, coeffs, fitted) or (None, reason, None)
+        theta0 in degrees, coeffs C0..C4 in kJ/mol/rad^n, fitted the model
+        distribution on x. On failure, reason says why the fit was rejected.
+    """
+    mask = (y > QUARTIC_MIN_REL_PROB * y.max()) & (x > 0) & (x < 180)
+    if mask.sum() < QUARTIC_MIN_BINS:
+        return None, f"fewer than {QUARTIC_MIN_BINS} sampled bins", None
+    xm, ym = x[mask], y[mask]
+
+    theta0 = np.round(np.average(xm, weights=ym), precision)
+    d = np.deg2rad(xm - theta0)
+    v = -kT * np.log(ym / np.sin(np.deg2rad(xm)))
+    weights = np.sqrt(ym)
+    design = np.vander(d, 5, increasing=True)
+    coeffs, *_ = np.linalg.lstsq(design * weights[:, None], v * weights, rcond=None)
+
+    if coeffs[4] <= 0:
+        return None, "C4 <= 0, the potential would be unbounded", None
+
+    # global minimum among the stationary points of the quartic
+    stationary = np.roots([4 * coeffs[4], 3 * coeffs[3], 2 * coeffs[2], coeffs[1]])
+    stationary = stationary[np.isclose(stationary.imag, 0)].real
+    v_stat = sum(c * stationary ** n for n, c in enumerate(coeffs))
+    d_min = stationary[np.argmin(v_stat)]
+    theta_min = theta0 + np.rad2deg(d_min)
+    if not xm.min() <= theta_min <= xm.max():
+        return None, f"potential minimum at {theta_min:.1f} deg lies outside the sampled range", None
+
+    coeffs[0] -= v_stat.min()
+    coeffs = np.round(coeffs, precision)
+    fitted = _quartic_angle_distribution(x, theta0, coeffs, kT, y.sum())
+    return theta0, coeffs, fitted
 
 
 def _is_part_of_dihedral(angle_atoms, dihedrals):
@@ -102,7 +179,7 @@ class InteractionFitter:
     interactions_dict: defaultdict  # <-- Add this line
 
     def __init__(self, precision, temperature, constraint_converter,
-                 max_dihedrals, dihedral_scaling, max_angle_fc=600):
+                 max_dihedrals, dihedral_scaling, max_angle_fc=600, angle_quartic='auto'):
         '''
 
         Parameters
@@ -117,7 +194,12 @@ class InteractionFitter:
             maximum number of dihedrals to fit proper dihedrals with
         max_angle_fc: float
             maximum force constant (kJ/mol/rad^2) written for angles; larger fitted values are capped
+        angle_quartic: str
+            'auto' to write an angle as quartic (type 6) when that fits its distribution
+            clearly better than a harmonic potential, 'never' to keep only type 1/10
         '''
+        if angle_quartic not in ('auto', 'never'):
+            raise ValueError(f"angle_quartic must be 'auto' or 'never', not {angle_quartic!r}")
         self.__dihedrals = None
         self.precision = precision
         self.temperature = temperature
@@ -126,10 +208,12 @@ class InteractionFitter:
         self.max_dihedrals = max_dihedrals
         self.dihedral_scaling = dihedral_scaling
         self.max_angle_fc = max_angle_fc
+        self.angle_quartic = angle_quartic
         # this will store the interactions
         self.interactions_dict = defaultdict(list)
         self.fit_parameters = defaultdict(dict)
         self.plot_parameters = defaultdict(dict)
+        self._harmonic_angle_curves = {}
 
     def _bonds_fitter(self, data, group_name):
         """
@@ -201,10 +285,37 @@ class InteractionFitter:
         sigma = np.round((self.kb * self.temperature) / var, self.precision)
 
         self.fit_parameters['angles'][group_name] = [center, sigma]
+        fitted = _gaussian_generator(x, gaussian_fit.params)
+
+        if self.angle_quartic == 'auto':
+            fitted = self._quartic_angle_choice(x, y, fitted, group_name)
 
         self.plot_parameters['angles'][group_name] = {'x': x,
                                                      'Distribution': y,
-                                                     'Fitted': _gaussian_generator(x, gaussian_fit.params)}
+                                                     'Fitted': fitted}
+
+    def _quartic_angle_choice(self, x, y, gaussian_fitted, group_name):
+        """
+        Fit a quartic (type 6) potential to an angle distribution and keep it
+        in fit_parameters['angles_quartic'] if it beats the harmonic fit by
+        more than QUARTIC_AIC_MARGIN in AIC.
+
+        Returns the distribution of the chosen model, for plotting.
+        """
+        kT = self.kb * self.temperature
+        theta0, coeffs, quartic_fitted = _quartic_angle_fitter(x, y, kT, self.precision)
+        if theta0 is None:
+            print(f"WARNING: quartic fit failed for angle {group_name} ({coeffs}); using harmonic.")
+            return gaussian_fitted
+
+        aic_gauss = _aic(y, gaussian_fitted, 3)
+        aic_quartic = _aic(y, quartic_fitted, 5)
+        if aic_quartic < aic_gauss - QUARTIC_AIC_MARGIN:
+            self.fit_parameters['angles_quartic'][group_name] = [theta0, *coeffs]
+            # kept in case the angle turns out to be part of a dihedral and stays harmonic
+            self._harmonic_angle_curves[group_name] = gaussian_fitted
+            return quartic_fitted
+        return gaussian_fitted
 
     # Fitting function for proper dihedrals
     def _proper_dihedral_model_function(self, params, x):
@@ -424,6 +535,20 @@ class InteractionFitter:
         elif inter_type == 'angles':
             parameters = self.fit_parameters['angles'][group_name]
             center, sigma = parameters
+            in_dihedral = _is_part_of_dihedral(atoms[0], self.dihedrals)
+
+            quartic = self.fit_parameters['angles_quartic'].get(group_name)
+            if quartic is not None:
+                if not in_dihedral:
+                    for ag in atoms:
+                        self.interactions_dict['angles'].append(Interaction(atoms=list(ag),
+                                                                            parameters=[6, *quartic],
+                                                                            meta={"comment": group_name}))
+                    return
+                # type 6 is finite at 180 deg, so it can't keep the dihedral defined like type 10 does
+                print((f"WARNING: Angle {group_name} is better described by a quartic (type 6) potential, "
+                       f"but it is part of a dihedral, so it is written as restricted bending (type 10)."))
+                self.plot_parameters['angles'][group_name]['Fitted'] = self._harmonic_angle_curves[group_name]
 
             # stiff angles get unstable, so cap the force constant
             fitted_fc = sigma
@@ -436,7 +561,7 @@ class InteractionFitter:
                 print((f"WARNING: Angle {group_name} has a fitted force constant of {fitted_fc:.0f} kJ/mol/rad^2, "
                        f"above {warn_threshold:g} kJ/mol/rad^2. Such stiff angles may cause instabilities.{capped}"))
             
-            if _is_part_of_dihedral(atoms[0], self.dihedrals): # only assign type 10 if part of a dihedral and theta_0 < 160
+            if in_dihedral: # only assign type 10 if part of a dihedral and theta_0 < 160
                 if float(center) < 160: # empirically derived. For theta_0 > 160, significant ptl energy for type 10 at equilibrium, so enforce type 1.
                     func_type_out = 10
                 else:
