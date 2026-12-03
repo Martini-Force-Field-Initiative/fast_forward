@@ -3,7 +3,8 @@ when it fits the distribution clearly better, never for angles that are part
 of a dihedral, and falling back to harmonic when the fit is unusable."""
 import numpy as np
 import pytest
-from fast_forward.interaction_fit import InteractionFitter, _quartic_angle_distribution
+from fast_forward.interaction_fit import (InteractionFitter, _quartic_angle_distribution,
+                                          _quartic_angle_stiffness)
 
 X = np.arange(181)[:-1] + 0.5  # bin centres of the ff_inter angle histogram
 
@@ -83,3 +84,38 @@ def test_failed_quartic_fit_falls_back(capsys):
 def test_invalid_mode():
     with pytest.raises(ValueError):
         _fitter(angle_quartic='always')
+
+
+def test_quartic_stiffness_matches_harmonic():
+    # 1/2 k d^2 + small quartic term: curvature at the minimum is k
+    assert _quartic_angle_stiffness([0, 0, 50, 0, 1]) == pytest.approx(100)
+
+
+def _write_quartic(fitter, coeffs, capsys):
+    fitter.dihedrals = {'dihedrals': {}}
+    fitter.fit_parameters['angles']["A_B_C"] = [120.0, 100.0]
+    fitter.fit_parameters['angles_quartic']["A_B_C"] = [120.0, *coeffs]
+    fitter.fit_to_gmx('angles', "A_B_C", [[0, 1, 2]], vs_constructors=[])
+    return fitter.interactions_dict['angles'][-1].parameters, capsys.readouterr().out
+
+
+# double well with minima at d = +-0.2 rad, curvature 8 * C4 * 0.04 = 0.32 C4 there
+@pytest.mark.parametrize("max_fc, c4, warns, capped", [
+    (600, 500, False, False),    # 160, below the cap and the warning threshold
+    (600, 1500, True, False),    # 480, warns but not capped
+    (600, 2500, True, True),     # 800, capped to 600
+    (150, 500, True, True),      # 160, capped to a cap below 250
+])
+def test_quartic_cap_and_warning(max_fc, c4, warns, capped, capsys):
+    coeffs = np.array([0.0016, 0, -0.08, 0, 1.0]) * c4  # c4 (d^2 - 0.04)^2
+    fitter = _fitter(max_angle_fc=max_fc)
+    params, out = _write_quartic(fitter, coeffs, capsys)
+    assert params[0] == 6
+    written = np.array(params[2:])
+    fitted_fc = _quartic_angle_stiffness(coeffs)
+    expected_fc = min(fitted_fc, max_fc)
+    assert _quartic_angle_stiffness(written) == pytest.approx(expected_fc, rel=1e-3)
+    # scaling keeps the shape: same minima, smaller barrier
+    assert written / written[4] == pytest.approx(coeffs / coeffs[4], rel=1e-3)
+    assert ("WARNING: Angle A_B_C" in out) is warns
+    assert ("Capped to" in out) is capped

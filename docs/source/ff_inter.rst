@@ -31,8 +31,10 @@ Options
   -constraints CONSTRAINT_CONVERT
                         Force constant above which to convert bonds to constraints (default: 10000)
   -max-angle-fc MAX_ANGLE_FC
-                        Maximum force constant (kJ/mol/rad^2) for angles; larger fitted values are capped. Fitted
-                        values above 250 (or above the cap, if lower) raise a warning (default: 600)
+                        Maximum force constant (kJ/mol/rad^2) for angles; larger fitted values are capped. For
+                        quartic (type 6) angles this is the curvature at the stiffest minimum, capped by scaling all
+                        coefficients. Fitted values above 250 (or above the cap, if lower) raise a warning
+                        (default: 600)
   -angle-quartic {auto,never}
                         'auto' writes an angle as quartic (type 6) when that fits its distribution clearly better than
                         a harmonic potential, e.g. for bimodal angles; angles in a dihedral stay type 10. 'never'
@@ -236,6 +238,11 @@ potential is written only if its Akaike information criterion is lower than that
 harmonic fit by more than 10, so near-Gaussian angles stay harmonic. If the quartic fit is
 unusable (:math:`C_4 \le 0`, which makes the potential unbounded, or the minimum lies outside the
 sampled range), ``ff_inter`` prints a warning and keeps the harmonic fit.
+
+``-max-angle-fc`` also applies to quartic angles. Their force constant is taken as the curvature
+:math:`V''(\theta)` at the stiffest minimum, which is the :math:`k` of the harmonic potential that
+matches it there. If it exceeds the cap, all coefficients are scaled down by the same factor.
+This keeps the minima in place and lowers the barrier between them.
 
 Angles that are part of a dihedral are always written as restricted bending (type 10),
 because the quartic potential is finite at 180° and so can't keep the dihedral defined.

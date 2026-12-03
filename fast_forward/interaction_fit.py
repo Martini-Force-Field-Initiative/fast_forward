@@ -40,6 +40,19 @@ def _quartic_angle_distribution(x_deg, theta0, coeffs, kT, norm):
     return p * norm / p.sum()
 
 
+def _quartic_angle_stiffness(coeffs):
+    """
+    Curvature d2V/dtheta2 (kJ/mol/rad^2) of a type 6 potential at its stiffest
+    local minimum: the force constant of the harmonic potential that matches it there.
+    """
+    c = np.asarray(coeffs, dtype=float)
+    stationary = np.roots([4 * c[4], 3 * c[3], 2 * c[2], c[1]])
+    stationary = stationary[np.isclose(stationary.imag, 0)].real
+    curvature = 2 * c[2] + 6 * c[3] * stationary + 12 * c[4] * stationary ** 2
+    minima = curvature[curvature > 0]
+    return minima.max() if len(minima) else 0.0
+
+
 def _quartic_angle_fitter(x, y, kT, precision):
     """
     Fit a GROMACS quartic angle (type 6) potential to an angle distribution
@@ -294,6 +307,18 @@ class InteractionFitter:
                                                      'Distribution': y,
                                                      'Fitted': fitted}
 
+    def _warn_stiff_angle(self, group_name, fitted_fc, written_fc, quartic=False):
+        """Warn above 250 kJ/mol/rad^2, or above the -max-angle-fc cap if that is lower."""
+        warn_threshold = min(ANGLE_FC_WARNING, self.max_angle_fc)
+        if fitted_fc <= warn_threshold:
+            return
+        capped = (f" Capped to {written_fc:g} (-max-angle-fc)." if written_fc < fitted_fc
+                  else " Lower the cap with -max-angle-fc if needed.")
+        what = ("a quartic (type 6) potential with a curvature at its minimum of" if quartic
+                else "a fitted force constant of")
+        print((f"WARNING: Angle {group_name} has {what} {fitted_fc:.0f} kJ/mol/rad^2, "
+               f"above {warn_threshold:g} kJ/mol/rad^2. Such stiff angles may cause instabilities.{capped}"))
+
     def _quartic_angle_choice(self, x, y, gaussian_fitted, group_name):
         """
         Fit a quartic (type 6) potential to an angle distribution and keep it
@@ -528,9 +553,18 @@ class InteractionFitter:
             quartic = self.fit_parameters['angles_quartic'].get(group_name)
             if quartic is not None:
                 if not in_dihedral:
+                    theta0, coeffs = quartic[0], np.array(quartic[1:])
+                    # cap the curvature at the stiffest minimum, the quartic's
+                    # equivalent of the harmonic force constant. Scaling all
+                    # coefficients keeps the minima in place and lowers the barrier.
+                    fitted_fc = _quartic_angle_stiffness(coeffs)
+                    written_fc = min(fitted_fc, self.max_angle_fc)
+                    if written_fc < fitted_fc:
+                        coeffs = np.round(coeffs * written_fc / fitted_fc, self.precision)
+                    self._warn_stiff_angle(group_name, fitted_fc, written_fc, quartic=True)
                     for ag in atoms:
                         self.interactions_dict['angles'].append(Interaction(atoms=list(ag),
-                                                                            parameters=[6, *quartic],
+                                                                            parameters=[6, theta0, *coeffs],
                                                                             meta={"comment": group_name}))
                     return
                 # type 6 is finite at 180 deg, so it can't keep the dihedral defined like type 10 does
@@ -541,14 +575,8 @@ class InteractionFitter:
             # stiff angles get unstable, so cap the force constant
             fitted_fc = sigma
             sigma = min(sigma, self.max_angle_fc)
-            # warn above 250, or above the cap if that is lower
-            warn_threshold = min(ANGLE_FC_WARNING, self.max_angle_fc)
-            if fitted_fc > warn_threshold:
-                capped = (f" Capped to {sigma:g} (-max-angle-fc)." if sigma < fitted_fc
-                          else " Lower the cap with -max-angle-fc if needed.")
-                print((f"WARNING: Angle {group_name} has a fitted force constant of {fitted_fc:.0f} kJ/mol/rad^2, "
-                       f"above {warn_threshold:g} kJ/mol/rad^2. Such stiff angles may cause instabilities.{capped}"))
-            
+            self._warn_stiff_angle(group_name, fitted_fc, sigma)
+
             if in_dihedral: # only assign type 10 if part of a dihedral and theta_0 < 160
                 if float(center) < 160: # empirically derived. For theta_0 > 160, significant ptl energy for type 10 at equilibrium, so enforce type 1.
                     func_type_out = 10
