@@ -78,6 +78,10 @@ def main():
     parser.add_argument('-max-angle-fc', dest='max_angle_fc', default=600, type=float,
                         help="Maximum force constant (kJ/mol/rad^2) for angles; larger fitted values are capped. "
                              "Fitted values above 250 (or above the cap, if lower) raise a warning")
+    parser.add_argument('-angle-quartic', dest='angle_quartic', choices=['auto', 'never'], default='auto',
+                        help="'auto' writes an angle as quartic (type 6) when that fits its distribution clearly "
+                             "better than a harmonic potential, e.g. for bimodal angles; angles in a dihedral stay "
+                             "type 10. 'never' writes only type 1/10")
     parser.add_argument('-temperature', dest='temperature', type=int, default=310,
                         help='Temperature to use in Boltzmann inversion')
     parser.add_argument('-precision', dest='precision', default=3, type=int,
@@ -115,7 +119,8 @@ def main():
                                    temperature=args.temperature,
                                    precision=args.precision,
                                    dihedral_scaling=args.dihedral_scaling,
-                                   max_angle_fc=args.max_angle_fc)
+                                   max_angle_fc=args.max_angle_fc,
+                                   angle_quartic=args.angle_quartic)
         
         interaction_mapper = ITPInteractionMapper(u, ff.blocks.values(), ff.blocks.keys())
         # loop over molecules

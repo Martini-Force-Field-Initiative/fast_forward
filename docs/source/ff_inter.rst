@@ -33,6 +33,11 @@ Options
   -max-angle-fc MAX_ANGLE_FC
                         Maximum force constant (kJ/mol/rad^2) for angles; larger fitted values are capped. Fitted
                         values above 250 (or above the cap, if lower) raise a warning (default: 600)
+  -angle-quartic {auto,never}
+                        'auto' writes an angle as quartic (type 6) when that fits its distribution clearly better than
+                        a harmonic potential, e.g. for bimodal angles; angles in a dihedral stay type 10. 'never'
+                        writes only type 1/10
+                        (default: auto)
   -temperature TEMPERATURE
                         Temperature to use in Boltzmann inversion (default: 310)
   -precision PRECISION  Precision of variables written to itp (default: 3)
@@ -211,6 +216,31 @@ determine the parameters in the output itp file.
         ...
     }
 
+
+
+Quartic angles
+==============
+
+A single harmonic potential can't reproduce a bimodal or strongly skewed angle
+distribution. For each angle, ``ff_inter`` therefore also fits the `quartic angle potential
+<https://manual.gromacs.org/2024.4/reference-manual/functions/bonded-interactions.html#quartic-angle-potential>`_
+(GROMACS angle type 6) by Boltzmann inversion,
+:math:`V(\theta) = -k_BT \ln\left(P(\theta)/\sin\theta\right)`:
+
+.. math::
+
+ V(\theta) = \sum_{n=0}^{4} C_n (\theta - \theta_0)^n
+
+:math:`\theta_0` is written in degrees, and :math:`C_n` in kJ/mol/rad\ :sup:`n`. The quartic
+potential is written only if its Akaike information criterion is lower than that of the
+harmonic fit by more than 10, so near-Gaussian angles stay harmonic. If the quartic fit is
+unusable (:math:`C_4 \le 0`, which makes the potential unbounded, or the minimum lies outside the
+sampled range), ``ff_inter`` prints a warning and keeps the harmonic fit.
+
+Angles that are part of a dihedral are always written as restricted bending (type 10),
+because the quartic potential is finite at 180° and so can't keep the dihedral defined.
+GROMACS computes type 6 angles on the CPU even with ``-bonded gpu``. Use
+``-angle-quartic never`` to write only type 1/10 angles.
 
 
 Dihedral fitting
