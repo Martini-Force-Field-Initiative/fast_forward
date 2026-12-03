@@ -77,7 +77,9 @@ def main():
                         help="Force constant above which to convert bonds to constraints")
     parser.add_argument('-max-angle-fc', dest='max_angle_fc', default=600, type=float,
                         help="Maximum force constant (kJ/mol/rad^2) for angles; larger fitted values are capped. "
-                             "Fitted values above 250 (or above the cap, if lower) raise a warning")
+                             "For quartic (type 6) angles this is the curvature at the stiffest minimum, capped "
+                             "by scaling all coefficients. Fitted values above 250 (or above the cap, if lower) "
+                             "raise a warning")
     parser.add_argument('-angle-quartic', dest='angle_quartic', choices=['auto', 'never'], default='auto',
                         help="'auto' writes an angle as quartic (type 6) when that fits its distribution clearly "
                              "better than a harmonic potential, e.g. for bimodal angles; angles in a dihedral stay "
