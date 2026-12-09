@@ -64,13 +64,13 @@ def _sassy():
     try:
         import sassy
     except ImportError as err:
-        msg = ("The SASA calculation (-sasa) requires the 'sassy' package, which is not "
-               "installed. Install it (e.g. 'pip install git+https://github.com/ThallmairLab/sassy') "
+        msg = ("The SASA calculation (-sasa) requires the 'sassy' package (sassy-md on PyPI), which is not "
+               "installed. Install it (e.g. 'pip install sassy-md') "
                "and try again.")
         raise ImportError(msg) from err
     if not hasattr(sassy.SASA, 'set_groups'):
         raise ImportError("The SASA calculation (-sasa) needs a newer 'sassy' (with groups of atoms, "
-                          "SASA.set_groups). Update it (e.g. 'pip install -U git+https://github.com/ThallmairLab/sassy') "
+                          "SASA.set_groups). Update it (e.g. 'pip install -U sassy-md') "
                           "and try again.")
     return sassy
 
