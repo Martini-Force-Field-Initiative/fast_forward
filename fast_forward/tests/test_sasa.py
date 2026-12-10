@@ -315,12 +315,24 @@ def test_ff_map_bead_sasa(tmp_path):
     assert np.allclose(ignored["VS1"], ignored["AMD1"] + ignored["SUL1"])
     assert np.allclose(ignored["AMD1"] + ignored["SUL1"] + ignored["VS1"], full["AMD1"] + full["SUL1"])
 
-    # a position beyond the beads of the molecule is a command line error
+    # the last bead can be ignored: ignoring VS1 (position 7) gives the beads of the plain mapping
+    (tmp_path / "ignore_last").mkdir()
+    proc, last_sasa, last = _run_ff_map_beads(tmp_path / "vs.map", tmp_path / "ignore_last",
+                                              extra=['-sasa-ignore', '7'])
+    assert "No SASA assigned to the bead(s) 1_VS1 of GSH, ignored with -sasa-ignore" in proc.stdout
+    table = (tmp_path / "ignore_last" / "GSH_sasa_beads.dat").read_text().splitlines()
+    assert table[-1] == "7  VS1  dummy  -"
+    assert sorted(last) == sorted(full)
+    assert np.allclose(last_sasa, sasa)
+    for bead in full:
+        assert np.allclose(last[bead], full[bead])
+
+    # a position beyond the beads of the molecule is a command line error; the last one (6) is not
     ff_map = [sys.executable, '-m', 'fast_forward.bin.ff_map', '-f', str(GSH_AA_TRAJ), '-s', str(GSH_AA_TPR),
-              '-m', str(GSH_MAP), '-mols', 'LIG:GSH', '-o', 'mapped.xtc', '-sasa', '.', '-sasa-ignore', '2 9']
+              '-m', str(GSH_MAP), '-mols', 'LIG:GSH', '-o', 'mapped.xtc', '-sasa', '.', '-sasa-ignore', '2 6 7 9']
     proc = subprocess.run(ff_map, cwd=tmp_path / "ignore", timeout=600, capture_output=True, text=True, env=ENV)
     assert proc.returncode == 2
-    assert "GSH has 6 bead(s), so there is no bead at position(s) 9" in proc.stderr
+    assert "GSH has 6 bead(s), so there is no bead at position(s) 7, 9" in proc.stderr
 
 
 @needs_data

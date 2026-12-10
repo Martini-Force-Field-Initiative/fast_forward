@@ -419,7 +419,7 @@ class MoleculeSASA:
             if ignore is None:
                 dummy = find_dummies([rows for _, rows in beads])
             else:
-                outside = [index for index in ignore if index >= len(beads)]
+                outside = [index for index in ignore if index > len(beads)] # positions count from 1
                 if outside:
                     raise ValueError(f"-sasa-ignore: {self.mol_name} has {len(beads)} bead(s), so there is no bead at "
                                      f"position(s) {', '.join(map(str, outside))}")
