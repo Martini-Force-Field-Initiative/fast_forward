@@ -385,8 +385,9 @@ class MoleculeSASA:
         Raises
         ------
         ValueError
-            if the molecules do not all have the same beads in the same order, if a position of
-            ``ignore`` is not a bead of the molecule, or for a CG SASA
+            if the molecules do not all have the same beads in the same order, if two beads with
+            SASA have the same name (``<resid>_<label>``), if a position of ``ignore`` is not a
+            bead of the molecule, or for a CG SASA
         """
         if self.cg:
             raise ValueError("set_mapped_beads splits the SASA of atoms over the beads of a mapping: "
@@ -442,6 +443,20 @@ class MoleculeSASA:
                                  f"for the bead SASA: molecule 1 has {_bead_list(mol_table)}, molecule {m + 1} "
                                  f"has {_bead_list(table)}.")
             groups += [rows for (_, rows), d in zip(beads, dummy) if not d]
+
+        # the files of a bead are named after it (<resid>_<label>), so the beads with SASA need unique names
+        positions = {}
+        for bead in mol_table or []:
+            if not bead.dummy:
+                positions.setdefault(bead.name, []).append(bead.position)
+        duplicates = {name: found for name, found in positions.items() if len(found) > 1}
+        if duplicates:
+            listed = "; ".join(f"{name} at positions {', '.join(map(str, found))}"
+                               for name, found in duplicates.items())
+            raise ValueError(f"The beads of {self.mol_name} need unique names within a residue for the bead SASA, "
+                             f"as their files are named after them, but these names repeat: {listed}. Give every "
+                             f"bead its own name in the mapping (for CGsmiles, its own fragment name, e.g. "
+                             f"{{[#A]1[#B][#C]1}}.{{#A=...,#B=...,#C=...}}).")
         self.beads = mol_table or []
         self.bead_series = self.bead_distributions = None
         self.sasa.set_groups(groups, share='equal')
