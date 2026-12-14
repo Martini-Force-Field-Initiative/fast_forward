@@ -1,4 +1,3 @@
-import sys
 import numpy as np
 from fast_forward.bonded_functions import NORMAL_FUNCS
 from fast_forward.interaction_types import INTERACTIONS, PS_TO_NS, VS_TYPES
@@ -15,7 +14,7 @@ def edges_from_centres(centres):
     ValueError
         if there are fewer than two bins or they are not evenly spaced
     """
-    centres = np.asarray(centres, dtype=float)
+    centres = np.atleast_1d(np.asarray(centres, dtype=float))
     if len(centres) < 2:
         raise ValueError("A distribution needs at least two bins to know their width.")
     widths = np.diff(centres)
@@ -23,6 +22,29 @@ def edges_from_centres(centres):
     if not (width > 0 and np.allclose(widths, width, rtol=1e-6, atol=0)):
         raise ValueError("The bins of the distribution are not evenly spaced.")
     return np.append(centres - width / 2, centres[-1] + width / 2)
+
+class DistributionFileError(ValueError):
+    """A distribution file that cannot be read or has unusable bins."""
+
+def read_distribution(path):
+    """
+    Read a distribution file as written by :func:`save_distribution` (bin centre,
+    probability density; the header and other ``#`` lines are skipped), e.g. a reference.
+
+    Raises
+    ------
+    DistributionFileError
+        naming the file, if it cannot be read, does not have two columns, or its bins
+        are not evenly spaced (see :func:`edges_from_centres`)
+    """
+    try:
+        data = np.loadtxt(path, ndmin=2)
+        if data.shape[1] != 2:
+            raise ValueError(f"expected two columns (bin centre, probability density), found {data.shape[1]}")
+        edges_from_centres(data[:, 0])
+    except ValueError as err:
+        raise DistributionFileError(f"{path}: {err}") from None
+    return data
 
 def common_grid(ref_centres, series):
     """
@@ -46,7 +68,8 @@ def common_grid(ref_centres, series):
     """
     edges = edges_from_centres(ref_centres)
     width = edges[1] - edges[0]
-    series = series[np.isfinite(np.asarray(series, dtype=float))]
+    series = np.asarray(series, dtype=float)
+    series = series[np.isfinite(series)]
     below = above = 0
     if series.size:
         below = max(0, int(np.ceil((edges[0] - series.min()) / width)))
@@ -55,18 +78,13 @@ def common_grid(ref_centres, series):
     edges = edges[0] + width * np.arange(-below, len(edges) + above)
     return edges, slice(below, below + len(ref_centres))
 
-#: empty margin on either side of the values in the bins of bins_for, in standard
-#: deviations of the values. The Gaussian fit of bonds is a least-squares fit over all bins:
-#: the empty bins next to the values hold its tails to zero. With less margin a non-Gaussian
-#: distribution is fitted wider (19% lower force constant for a bond of the GSH example
-#: with one empty bin); from 3 standard deviations on, the fit no longer depends on it.
-EMPTY_MARGIN_STD = 3
-
 def bins_for(inter_type, series):
     """
-    Bin edges for the distribution of series: the fixed bins of inter_type (angles, dihedrals),
-    else bins of its ``bin_width`` spanning the values, with an empty margin of 
-    EMPTY_MARGIN_STD standard deviations (at least one bin) on either side.
+    Bin edges for the distribution of ``series``: the fixed ``bins`` of ``inter_type`` in
+    :data:`INTERACTIONS` (angles, dihedrals), else bins of its ``bin_width`` spanning the
+    values, with an empty margin on either side: ``empty_margin_std`` standard deviations
+    of the values for the fitted bonds and constraints (see
+    :data:`~fast_forward.interaction_types.EMPTY_MARGIN_STD`), and at least one bin.
 
     The edges are integer multiples of the width, so the bins of different
     distributions of a type line up (see :func:`common_grid`). These types (distances,
@@ -93,7 +111,7 @@ def bins_for(inter_type, series):
     if series.size == 0:
         return width * np.arange(3)
     low, high = series.min(), series.max()
-    margin = max(1, int(np.ceil(EMPTY_MARGIN_STD * series.std() / width)))
+    margin = max(1, int(np.ceil(spec.get('empty_margin_std', 0) * series.std() / width)))
     first = int(np.floor(low / width)) - margin
     last = int(np.floor(high / width)) + 1 + margin
     # value / width and index * width round differently: check the empty bins on the edges
@@ -105,8 +123,8 @@ def bins_for(inter_type, series):
 
 def distribution(series, inter_type, name="", bins=None):
     """
-    Distribution of the values of an interaction (or of the SASA) in bins, by default
-    those of bins_for: fixed for angles and dihedrals, else spanning the values.
+    Distribution of the values of an interaction (or of the SASA) in ``bins``, by default
+    those of :func:`bins_for`: fixed for angles and dihedrals, else spanning the values.
 
     Values outside of fixed or given bins are not counted; a warning reports how many.
 
@@ -115,7 +133,7 @@ def distribution(series, inter_type, name="", bins=None):
     series : np.ndarray
         values of the interaction, e.g. its time series
     inter_type : str
-        interaction type, a key of INTERACTIONS
+        interaction type, a key of :data:`INTERACTIONS`
     name : str
         name of the interaction group or molecule, for the warning
     bins : np.ndarray, optional
@@ -210,6 +228,38 @@ def save_interaction(save, prefix, group_name, inter_type, time_series, distr, t
 
 def interaction_distribution(u, inter_name, pair_idxs, group_name="", prefix="", save=None, parameters=[],
                              bins=None):
+    """
+    Distribution of an interaction over the trajectory of ``u`` or, for virtual sites,
+    their fitted construction parameters.
+
+    Parameters
+    ----------
+    u : MDAnalysis.Universe
+        universe with its trajectory in memory
+    inter_name : str
+        interaction type, a key of :data:`INTERACTIONS`
+    pair_idxs : list of np.ndarray
+        atom indices of every occurrence of the interaction
+    group_name : str
+        name of the interaction group, for the file names and warnings
+    prefix : str
+        common prefix of the file names
+    save : str or None
+        directory to save the time series and distribution (or the virtual site
+        parameters) to; nothing is saved if None
+    parameters : list
+        parameters of the interaction in the itp; for virtual sites the first is the
+        function type
+    bins : np.ndarray, optional
+        bin edges; by default those of :func:`bins_for`
+
+    Returns
+    -------
+    tuple
+        (distribution, interaction type): the (n_bins, 2) distribution (bin centre,
+        probability density), or for virtual sites the (n_occurrences, n_parameters)
+        fitted parameters and their function type, e.g. ``virtual_sites3fd``
+    """
     # i.e. if inter_type not one of virtual_sitesn, virtual_sites3fd, etc.
     if inter_name not in VS_TYPES:
         inter_type = inter_name
@@ -227,10 +277,7 @@ def interaction_distribution(u, inter_name, pair_idxs, group_name="", prefix="",
                 pair_pos = [u.trajectory.coordinate_array[:, pair, :] for pair in idxs]
                 vs_fitted[idx] = NORMAL_FUNCS[inter_type](*pair_pos)
             if save:
-                np.savetxt("{prefix}{name}_{inter_type}.dat".format(name=group_name,
-                                                                    inter_type=inter_type,
-                                                                    prefix=prefix),
-                           vs_fitted)
+                np.savetxt(f"{save}/{prefix}{group_name}_{inter_type}.dat", vs_fitted)
             return vs_fitted, inter_type
         else:
             raise NotImplementedError(f'Virtual site interaction type specified ({inter_name} itp type {parameters[0]})'

@@ -9,7 +9,8 @@ from pathlib import Path
 import numpy as np
 import vermouth.forcefield
 import fast_forward
-from fast_forward.interaction_distribution import interaction_time_series, save_interaction
+from fast_forward.interaction_distribution import (interaction_time_series, save_interaction, read_distribution,
+                                                   DistributionFileError)
 from fast_forward.universe_handler import load_in_memory, frame_times
 from fast_forward.itp_to_ag import ITPInteractionMapper
 from fast_forward.itp_parser_sub import read_itp
@@ -131,7 +132,7 @@ def _main():
                                     "actual prefix.")
                         raise FileNotFoundError(msg) from None
 
-                    reference_data = np.genfromtxt(ref_file)
+                    reference_data = read_distribution(ref_file)
                     # simulated distribution on the bins of the reference, extended to cover the simulation
                     x, ref_probs, probs = reference_comparison(reference_data, series)
                     if args.distribution_data:
@@ -202,7 +203,7 @@ def _main():
 def main():
     try:
         _main()
-    except FileNotFoundError as err:
+    except (FileNotFoundError, DistributionFileError) as err:
         sys.exit(f"Error: {err}")
 
 if __name__ == '__main__':

@@ -1,7 +1,5 @@
 import numpy as np
-import re
-from pathlib import Path
-from fast_forward.interaction_distribution import interaction_time_series, common_grid
+from fast_forward.interaction_distribution import interaction_time_series, common_grid, read_distribution
 from fast_forward.itp_to_ag import find_mol_indices
 from collections import defaultdict
 
@@ -48,6 +46,8 @@ def calc_score(ref, test, centres, weights=None):
     normalized by the standard deviation of the reference distribution. If mean is outside of the standard deviation
     of the reference distribution, it is capped at 1.
 
+    Parameters
+    ----------
     ref : np.ndarray
         Reference distribution.
     test : np.ndarray
@@ -135,7 +135,7 @@ def score_matrix(molname, block, universe, file_map: dict, file_prefix: str, hel
                             "actual prefix.")
                 raise FileNotFoundError(msg) from None
 
-            reference_data = np.genfromtxt(ref_file)
+            reference_data = read_distribution(ref_file)
             # simulated distribution on the bins of the reference, extended to cover the simulation
             x, ref_probs, probs = reference_comparison(reference_data, series)
 

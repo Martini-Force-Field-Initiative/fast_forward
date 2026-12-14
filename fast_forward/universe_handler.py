@@ -19,11 +19,9 @@ from MDAnalysis import transformations
 from MDAnalysis.coordinates.memory import MemoryReader
 from MDAnalysis.core.topologyattrs import Moltypes, Molnums
 from pysmiles import PTE
-from pysmiles.smiles_helper import correct_aromatic_rings, increment_bond_orders
 from fast_forward.hydrogen import BUILD_HYDRO, find_helper_atoms
 from fast_forward.interaction_types import ANGSTROM_TO_NM
 from tqdm import tqdm
-import pysmiles
 
 def res_as_mol(universe):
     """

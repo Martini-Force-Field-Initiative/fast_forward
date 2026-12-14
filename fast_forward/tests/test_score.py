@@ -3,7 +3,6 @@ import numpy as np
 import pytest
 
 from fast_forward.interaction_distribution import bins_for, common_grid, distribution, edges_from_centres
-from fast_forward.interaction_types import INTERACTIONS
 from fast_forward.score import calc_score, hellinger, reference_comparison
 
 

@@ -91,7 +91,8 @@ Both the time series data file, and a time-averaged distribution of the data are
 The time series file has one row per frame: the time (ns) in the first column, then one column per occurrence
 of the interaction (e.g. per molecule). The distribution file has the bin centre and the probability density.
 The bins of angles and dihedrals cover their full range (1° wide); those of bonds, constraints (0.01 Å) and
-distances (0.05 Å) span the values of the trajectory, with an empty margin of three standard deviations.
+distances (0.05 Å) span the values of the trajectory, with an empty margin of three standard deviations for the
+fitted bonds and constraints, and of one bin for distances.
 ``ff_assess`` compares a simulation with these distributions on their bins, extended where the simulation
 goes beyond them.
 The header line of each file gives the units: Å for distances, ° for angles and dihedrals.

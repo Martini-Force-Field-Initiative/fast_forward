@@ -2,7 +2,6 @@
 Tests of the SASA calculation (fast_forward.sasa) and its use in ff_map and ff_assess that need
 sassy; they are skipped without it. The tests without sassy are in test_sasa_core.py.
 """
-import os
 import re
 import shutil
 import subprocess
@@ -210,6 +209,11 @@ def test_ff_map_ff_assess_sasa(tmp_path):
     cg_beads = _bead_sasa(dists)
     assert list(cg_beads) == beads
     assert np.allclose(sum(cg_beads.values()), _series(dists / "GSH_sasa.dat"))
+    # the CG distributions are saved on the bins they are compared on: those of the reference
+    for name in ["GSH_sasa_distr.dat"] + [f"GSH_1_{bead}_sasa_distr.dat" for bead in beads]:
+        cg_x, ref_x = np.loadtxt(dists / name)[:, 0], np.loadtxt(ref / name)[:, 0]
+        start = np.argmin(np.abs(cg_x - ref_x[0]))
+        assert np.allclose(cg_x[start:start + len(ref_x)], ref_x), name
 
 
 @needs_data
