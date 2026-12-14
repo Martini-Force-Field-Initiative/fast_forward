@@ -19,12 +19,17 @@ def x_label(inter_type: str) -> str:
         return ''
     return f"{spec['label']} [{spec['unit']}]"
 
+#: margin around the zoomed region of a distribution plot, as a fraction of its width
+ZOOM_MARGIN = 0.05
+
 def _plotter(data: dict, title: str, inter_type: str, ax, y_lower_threshold: float = 0.01, show_legend: bool = True):
     """
     Plot distribution curves.
 
     If ``y_lower_threshold`` is bigger than 0, the plot zooms in on the region where any
-    curve exceeds that fraction of its maximum; otherwise it shows the full range of ``x``.
+    curve exceeds that fraction of its maximum, with a margin of :data:`ZOOM_MARGIN` of
+    its width (at least one bin, at most up to the bins) on either side; otherwise it shows
+    the full range of ``x``.
 
     Parameters
     ----------
@@ -45,7 +50,6 @@ def _plotter(data: dict, title: str, inter_type: str, ax, y_lower_threshold: flo
     cols = ['#6970E0', '#E06B69']
     needed_keys = [key for key in list(data.keys()) if key != 'x']
     x_min, x_max = np.inf, -np.inf
-    x_pad = 0.25
     for idx, key in enumerate(needed_keys):
         ax.plot(data['x'],
                 data[key],
@@ -58,7 +62,12 @@ def _plotter(data: dict, title: str, inter_type: str, ax, y_lower_threshold: flo
                 x_min = np.min([x_min, data['x'][np.min(significant_indices)]])
                 x_max = np.max([x_max, data['x'][np.max(significant_indices)]])
     if x_min <= x_max:
-        ax.set_xlim(x_min - x_pad, x_max + x_pad)
+        # relative to the shown range, so it looks the same in Å, ° and nm²
+        bin_width = data['x'][1] - data['x'][0] if len(data['x']) > 1 else 0
+        x_pad = max(ZOOM_MARGIN * (x_max - x_min), bin_width)
+        # but not beyond the bins, e.g. past +-180° for dihedrals
+        ax.set_xlim(max(x_min - x_pad, data['x'][0] - bin_width / 2),
+                    min(x_max + x_pad, data['x'][-1] + bin_width / 2))
     else: # no zoom, or nothing significant to zoom to
         ax.set_xlim(data['x'][0], data['x'][-1])
 
