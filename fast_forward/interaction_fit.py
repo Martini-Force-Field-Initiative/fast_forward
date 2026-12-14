@@ -282,9 +282,12 @@ class InteractionFitter:
         """
 
         x, y = data.T
+        std = np.sqrt(np.average((x - np.average(x, weights=y)) ** 2, weights=y))
+        if not std > 0: # all in one bin: start from the bin width
+            std = x[1] - x[0]
         gaussian_fit = _gaussian_fitter(x, y,
                                         initial_center=dict(value=x[y.argmax()]),
-                                        initial_sigma=dict(value=x.std()),
+                                        initial_sigma=dict(value=std),
                                         initial_amplitude=dict(value=y.max())
                                         )
 
