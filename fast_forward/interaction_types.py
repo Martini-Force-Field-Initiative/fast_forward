@@ -14,18 +14,21 @@ import numpy as np
 #: factor to convert a length in Å (MDAnalysis) to nm (GROMACS)
 ANGSTROM_TO_NM = 0.1
 
-INTERACTIONS = {'bonds': {'bins': np.arange(0, 7, 0.01)
-                          },
-                'constraints': {'bins': np.arange(0, 7, 0.01)
-                          },
-                'angles': {'bins': np.arange(181)
-                           },
-                'dihedrals': {'bins': np.arange(-180, 181)
-                              },
-                'distances': {'bins': np.arange(0, 30, 0.05) # might need adjustment to allow for larger molecules
-                              },
-                'sasa': {'bins': np.arange(0, 100, 0.01) # nm^2, solvent accessible surface area per molecule
-                         },
+#: every interaction type: the bins of its distributions, with the axis ``label`` and
+#: ``unit`` of their values; for virtual sites, the itp function types and the
+#: number of fitted parameters of each
+INTERACTIONS = {'bonds': {'bins': np.arange(0, 7, 0.01),
+                          'label': 'Distance', 'unit': 'Å'},
+                'constraints': {'bins': np.arange(0, 7, 0.01),
+                                'label': 'Distance', 'unit': 'Å'},
+                'angles': {'bins': np.arange(181),
+                           'label': 'Angle', 'unit': '°'},
+                'dihedrals': {'bins': np.arange(-180, 181),
+                              'label': 'Angle', 'unit': '°'},
+                'distances': {'bins': np.arange(0, 30, 0.05), # might need adjustment to allow for larger molecules
+                              'label': 'Distance', 'unit': 'Å'},
+                'sasa': {'bins': np.arange(0, 100, 0.01), # solvent accessible surface area per molecule or bead
+                         'label': 'SASA', 'unit': 'nm²'},
                 'virtual_sitesn': {'interaction_types': {'1': 'virtual_sitesn'},
                                    'array_shape': {'virtual_sitesn': 1}
                                    },

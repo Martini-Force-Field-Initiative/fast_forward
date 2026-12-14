@@ -9,11 +9,15 @@ import pickle
 from .interaction_types import INTERACTIONS
 from collections import defaultdict
 
-X_LABELS={'bonds': 'Distance [Å]',
-          'angles': 'Angle [°]',
-          'dihedrals': 'Angle [°]',
-          'distances': 'Distance [Å]',
-          'sasa': 'SASA [nm²]'}
+def x_label(inter_type: str) -> str:
+    """
+    Axis label of the values of ``inter_type``, e.g. ``'Distance [Å]'``, from its
+    ``label`` and ``unit`` in :data:`INTERACTIONS`; empty for unknown types.
+    """
+    spec = INTERACTIONS.get(inter_type, {})
+    if 'label' not in spec:
+        return ''
+    return f"{spec['label']} [{spec['unit']}]"
 
 def _plotter(data: dict, title: str, inter_type: str, ax, y_lower_threshold: float = 0.01, show_legend: bool = True):
     """
@@ -63,7 +67,7 @@ def _plotter(data: dict, title: str, inter_type: str, ax, y_lower_threshold: flo
     if show_legend:
         ax.legend()
     ax.set_title(title)
-    ax.set_xlabel(X_LABELS.get(inter_type, ''))
+    ax.set_xlabel(x_label(inter_type))
 
 
 def make_distribution_plot(plot_data: defaultdict, save_plot_data: bool = None, axarr: np.ndarray = None,
@@ -208,7 +212,7 @@ def make_distances_distribution_plot(plot_data: defaultdict, atom_names: list, s
     for i in range(natoms-1):
         axarr[0, i].set_title(atom_names[i+1], fontsize=14)
         axarr[i, i].set_ylabel(atom_names[i], fontsize=14)
-        axarr[i, i].set_xlabel(X_LABELS['distances'])
+        axarr[i, i].set_xlabel(x_label('distances'))
 
     # add legend next to last plot
     axarr[natoms-2, natoms-2].legend(loc='upper left', fontsize=10, bbox_to_anchor=(-1, 0.75), frameon=False)
