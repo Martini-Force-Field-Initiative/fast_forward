@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 import MDAnalysis as mda
-from fast_forward.interaction_distribution import distribution, save_distribution, save_series
+from fast_forward.interaction_distribution import bins_for, distribution, save_distribution, save_series
+from fast_forward.interaction_types import INTERACTIONS
 from fast_forward.universe_handler import frame_times, load_in_memory
 from fast_forward.tests.datafiles import GSH_CG_TRAJ, GSH_CG_TPR
 
@@ -60,3 +61,36 @@ def test_in_memory_keeps_start_time(tmp_path):
     u.trajectory[3]
     frame_times(u.trajectory)
     assert u.trajectory.ts.frame == 3
+
+
+@pytest.mark.parametrize('inter_type, values', [('bonds', [4.7, 4.75, 4.9]),
+                                                ('bonds', [3.0, 3.0]), # rigid, e.g. a constraint
+                                                ('distances', [12.31, 25.0]),
+                                                ('sasa', [5.123, 6.2])])
+def test_bins_span_the_values(inter_type, values):
+    width = INTERACTIONS[inter_type]['bin_width']
+    bins = bins_for(inter_type, np.array(values))
+    # integer multiples of the width, so that grids of different runs line up
+    assert np.allclose(bins / width, np.round(bins / width))
+    assert np.allclose(np.diff(bins), width)
+    assert len(bins) >= 3
+    # an empty margin of 3 standard deviations, at least one bin, on either side of the values
+    counts, _ = np.histogram(values, bins=bins)
+    assert counts[0] == 0 and counts[-1] == 0 and counts.sum() == len(values)
+    margin = max(3 * np.std(values), width)
+    # (not below 0: these values are never negative)
+    assert bins[0] <= max(min(values) - margin, 0) + 1e-9 and max(values) + margin - 1e-9 <= bins[-1]
+
+
+def test_bins_not_negative():
+    bins = bins_for('bonds', np.array([0.004, 0.5]))
+    assert bins[0] == 0
+
+
+def test_bins_without_values():
+    assert np.allclose(bins_for('sasa', np.array([np.nan])), [0, 0.01, 0.02])
+
+
+@pytest.mark.parametrize('inter_type', ['angles', 'dihedrals'])
+def test_fixed_bins(inter_type):
+    assert bins_for(inter_type, np.array([10.0, 20.0])) is INTERACTIONS[inter_type]['bins']

@@ -55,19 +55,67 @@ def common_grid(ref_centres, series):
     edges = edges[0] + width * np.arange(-below, len(edges) + above)
     return edges, slice(below, below + len(ref_centres))
 
+#: empty margin on either side of the values in the bins of bins_for, in standard
+#: deviations of the values. The Gaussian fit of bonds is a least-squares fit over all bins:
+#: the empty bins next to the values hold its tails to zero. With less margin a non-Gaussian
+#: distribution is fitted wider (19% lower force constant for a bond of the GSH example
+#: with one empty bin); from 3 standard deviations on, the fit no longer depends on it.
+EMPTY_MARGIN_STD = 3
+
+def bins_for(inter_type, series):
+    """
+    Bin edges for the distribution of series: the fixed bins of inter_type (angles, dihedrals),
+    else bins of its ``bin_width`` spanning the values, with an empty margin of 
+    EMPTY_MARGIN_STD standard deviations (at least one bin) on either side.
+
+    The edges are integer multiples of the width, so the bins of different
+    distributions of a type line up (see :func:`common_grid`). These types (distances,
+    SASA) are never negative, so the bins start at 0 at the lowest.
+
+    Parameters
+    ----------
+    inter_type : str
+        interaction type, a key of :data:`INTERACTIONS`
+    series : np.ndarray
+        values of the interaction; values that are not finite are ignored
+
+    Returns
+    -------
+    np.ndarray
+        bin edges, at least three (two bins)
+    """
+    spec = INTERACTIONS[inter_type]
+    if 'bins' in spec:
+        return spec['bins']
+    width = spec['bin_width']
+    series = np.asarray(series, dtype=float)
+    series = series[np.isfinite(series)]
+    if series.size == 0:
+        return width * np.arange(3)
+    low, high = series.min(), series.max()
+    margin = max(1, int(np.ceil(EMPTY_MARGIN_STD * series.std() / width)))
+    first = int(np.floor(low / width)) - margin
+    last = int(np.floor(high / width)) + 1 + margin
+    # value / width and index * width round differently: check the empty bins on the edges
+    if width * (first + 1) > low:
+        first -= 1
+    if width * (last - 1) <= high:
+        last += 1
+    return width * np.arange(max(first, 0), last + 1)
+
 def distribution(series, inter_type, name="", bins=None):
     """
-    Distribution of the values of an interaction (or of the SASA) in ``bins``, by default
-    the bins defined for its type in :data:`INTERACTIONS`.
+    Distribution of the values of an interaction (or of the SASA) in bins, by default
+    those of bins_for: fixed for angles and dihedrals, else spanning the values.
 
-    Values outside of the bins are not counted; a warning reports how many.
+    Values outside of fixed or given bins are not counted; a warning reports how many.
 
     Parameters
     ----------
     series : np.ndarray
         values of the interaction, e.g. its time series
     inter_type : str
-        interaction type, a key of :data:`INTERACTIONS` with bins
+        interaction type, a key of INTERACTIONS
     name : str
         name of the interaction group or molecule, for the warning
     bins : np.ndarray, optional
@@ -78,9 +126,9 @@ def distribution(series, inter_type, name="", bins=None):
     np.ndarray
         (n_bins, 2) columns: bin centre, probability density
     """
-    if bins is None:
-        bins = INTERACTIONS[inter_type]['bins']
     series = np.asarray(series)
+    if bins is None:
+        bins = bins_for(inter_type, series)
     outside = np.count_nonzero((series < bins[0]) | (series > bins[-1]))
     if outside:
         label = f"{name} {inter_type}" if name else inter_type

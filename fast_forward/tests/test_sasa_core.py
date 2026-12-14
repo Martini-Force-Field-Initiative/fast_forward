@@ -9,7 +9,7 @@ import sys
 import numpy as np
 import pytest
 
-from fast_forward.interaction_distribution import distribution
+from fast_forward.interaction_distribution import bins_for, distribution
 from fast_forward.interaction_types import INTERACTIONS, RECOGNISED_INTERACTIONS
 from fast_forward.tests.datafiles import ENV
 
@@ -26,20 +26,28 @@ def test_sasa_not_a_bonded_interaction():
                                                    ('distances', 5, 1),
                                                    ('sasa', 6.0, 0.2)])
 def test_distribution_normalised(inter_type, mean, std):
-    bins = INTERACTIONS[inter_type]['bins']
     series = np.random.default_rng(1).normal(mean, std, 1000)
     distr = distribution(series, inter_type)
+    bins = bins_for(inter_type, series)
     assert distr.shape == (len(bins) - 1, 2)
     assert np.allclose(distr[:, 0], bins[:-1] + np.diff(bins) / 2)
     assert np.isclose(np.sum(distr[:, 1] * np.diff(bins)), 1.0)
 
 
 def test_distribution_warns_outside(capsys):
-    distr = distribution(np.array([5.0, 6.0, 150.0]), 'sasa', 'GSH')
-    assert "1 of 3 values of GSH sasa lie outside" in capsys.readouterr().out
-    # the value outside is not counted
-    bins = INTERACTIONS['sasa']['bins']
+    """Fixed bins (angles) do not count values outside of them, with a warning."""
+    distr = distribution(np.array([50.0, 60.0, 190.0]), 'angles', 'A_B_C')
+    assert "1 of 3 values of A_B_C angles lie outside" in capsys.readouterr().out
+    bins = INTERACTIONS['angles']['bins']
     assert np.isclose(np.sum(distr[:, 1] * np.diff(bins)), 1.0)
+
+
+def test_distribution_spans_values(capsys):
+    """Bins from the values (SASA): none is outside."""
+    values = np.array([5.0, 6.0, 150.0])
+    distr = distribution(values, 'sasa', 'GSH')
+    assert "outside" not in capsys.readouterr().out
+    assert np.isclose(np.sum(distr[:, 1] * np.diff(bins_for('sasa', values))), 1.0)
 
 
 def test_surface_statistic():
@@ -126,8 +134,7 @@ def test_find_dummies(beads, expected):
 
 def test_score_sasa_invalid():
     from fast_forward.sasa_assessment import score_sasa
-    bins = INTERACTIONS['sasa']['bins']
-    centres = (bins[:-1] + bins[1:]) / 2
+    centres = 0.005 + 0.01 * np.arange(1000)
     n_bins = len(centres)
     gauss = np.exp(-((np.arange(n_bins) - n_bins / 2) / 5)**2)
     h_score, score, _ = score_sasa(centres, gauss, gauss, 0.7)

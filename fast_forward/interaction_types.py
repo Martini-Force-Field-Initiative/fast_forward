@@ -21,18 +21,21 @@ PS_TO_NS = 1e-3
 
 #: every interaction type: the bins of its distributions, with the axis ``label`` and
 #: ``unit`` of their values; for virtual sites, the itp function types and the
-#: number of fitted parameters of each
-INTERACTIONS = {'bonds': {'bins': np.arange(0, 7, 0.01),
+#: number of fitted parameters of each.
+#: The bins are either fixed (``bins``: angles and dihedrals, whose range is given) or
+#: only their width is (``bin_width``), and they span the values of the trajectory
+#: (see :func:`~fast_forward.interaction_distribution.bins_for`).
+INTERACTIONS = {'bonds': {'bin_width': 0.01,
                           'label': 'Distance', 'unit': 'Å'},
-                'constraints': {'bins': np.arange(0, 7, 0.01),
+                'constraints': {'bin_width': 0.01,
                                 'label': 'Distance', 'unit': 'Å'},
                 'angles': {'bins': np.arange(181),
                            'label': 'Angle', 'unit': '°'},
                 'dihedrals': {'bins': np.arange(-180, 181),
                               'label': 'Angle', 'unit': '°'},
-                'distances': {'bins': np.arange(0, 30, 0.05), # might need adjustment to allow for larger molecules
+                'distances': {'bin_width': 0.05,
                               'label': 'Distance', 'unit': 'Å'},
-                'sasa': {'bins': np.arange(0, 100, 0.01), # solvent accessible surface area per molecule or bead
+                'sasa': {'bin_width': 0.01, # solvent accessible surface area per molecule or bead
                          'label': 'SASA', 'unit': 'nm²'},
                 'virtual_sitesn': {'interaction_types': {'1': 'virtual_sitesn'},
                                    'array_shape': {'virtual_sitesn': 1}

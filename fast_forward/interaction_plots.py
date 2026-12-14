@@ -24,8 +24,7 @@ def _plotter(data: dict, title: str, inter_type: str, ax, y_lower_threshold: flo
     Plot distribution curves.
 
     If ``y_lower_threshold`` is bigger than 0, the plot zooms in on the region where any
-    curve exceeds that fraction of its maximum; otherwise it shows the full range of the
-    bins of ``inter_type``.
+    curve exceeds that fraction of its maximum; otherwise it shows the full range of ``x``.
 
     Parameters
     ----------
@@ -35,7 +34,7 @@ def _plotter(data: dict, title: str, inter_type: str, ax, y_lower_threshold: flo
     title : str
         title of the plot
     inter_type : str
-        interaction type, a key of :data:`INTERACTIONS` (bins and x label)
+        interaction type, a key of :data:`INTERACTIONS` (x label)
     ax : :class:`matplotlib.axes._axes.Axes`
         axes to plot on
     y_lower_threshold : float, optional
@@ -61,8 +60,7 @@ def _plotter(data: dict, title: str, inter_type: str, ax, y_lower_threshold: flo
     if x_min <= x_max:
         ax.set_xlim(x_min - x_pad, x_max + x_pad)
     else: # no zoom, or nothing significant to zoom to
-        ax.set_xlim(INTERACTIONS[inter_type].get('bins')[0],
-                    INTERACTIONS[inter_type].get('bins')[-1])
+        ax.set_xlim(data['x'][0], data['x'][-1])
 
     if show_legend:
         ax.legend()

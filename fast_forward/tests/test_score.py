@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from fast_forward.interaction_distribution import common_grid, distribution, edges_from_centres
+from fast_forward.interaction_distribution import bins_for, common_grid, distribution, edges_from_centres
 from fast_forward.interaction_types import INTERACTIONS
 from fast_forward.score import calc_score, hellinger, reference_comparison
 
@@ -11,11 +11,18 @@ def _centres(edges):
     return edges[:-1] + np.diff(edges) / 2
 
 
-@pytest.mark.parametrize('inter_type', ['bonds', 'angles', 'dihedrals', 'distances', 'sasa'])
-def test_edges_from_centres(inter_type):
+@pytest.mark.parametrize('inter_type, values', [('bonds', [3.1, 4.7]), ('angles', [120]), ('dihedrals', [0]),
+                                                ('distances', [2.0, 25.3]), ('sasa', [5.2, 6.1])])
+def test_edges_from_centres(inter_type, values):
     """The bins of the distribution files are recovered from their centres."""
-    bins = INTERACTIONS[inter_type]['bins']
+    bins = bins_for(inter_type, np.array(values))
     assert np.allclose(edges_from_centres(_centres(bins)), bins)
+
+
+def test_edges_from_centres_fixed_bins():
+    """The fixed bins of reference files from before the bins were taken from the trajectory."""
+    for bins in (np.arange(0, 7, 0.01), np.arange(0, 30, 0.05), np.arange(0, 100, 0.01)):
+        assert np.allclose(edges_from_centres(_centres(bins)), bins)
 
 
 @pytest.mark.parametrize('centres', [[1.0], [0.0, 0.1, 0.3], [0.0, 0.0, 0.0]])
@@ -59,22 +66,24 @@ def test_reference_comparison_pads_reference():
 
 def test_values_beyond_the_reference_count_against_the_score():
     """
-    A simulated bond mostly longer than the reference range (0-7 Å): dropping the values
-    outside (the previous behaviour) hides the difference; scoring on the extended bins does not.
+    Half of a simulated bond matches the reference, half of it is far longer, beyond the
+    reference range: dropping the values outside (the previous behaviour) makes it look
+    like a perfect match; scoring on the extended bins does not.
     """
     rng = np.random.default_rng(3)
-    reference = distribution(rng.normal(6.8, 0.1, 20000), 'bonds')
-    simulated = rng.normal(7.0, 0.1, 20000)
-    ref_edges = INTERACTIONS['bonds']['bins']
+    reference = distribution(rng.normal(4.0, 0.1, 20000), 'bonds')
+    simulated = np.concatenate([rng.normal(4.0, 0.1, 20000), rng.normal(6.0, 0.1, 20000)])
+    ref_edges = edges_from_centres(reference[:, 0])
+    assert ref_edges[-1] < 5
 
     x, ref_probs, probs = reference_comparison(reference, simulated)
     extended = calc_score(ref_probs, probs, x)
 
     dropped_probs, _ = np.histogram(simulated, bins=ref_edges, density=True)
     dropped = calc_score(reference[:, 1], dropped_probs, reference[:, 0])
-    assert hellinger(ref_probs / ref_probs.sum(), probs / probs.sum()) > \
-        hellinger(reference[:, 1] / reference[:, 1].sum(), dropped_probs / dropped_probs.sum())
-    assert extended > dropped
+    assert dropped < 0.1
+    assert hellinger(ref_probs / ref_probs.sum(), probs / probs.sum()) > 0.4
+    assert extended > 0.5
 
 
 def test_calc_score():
