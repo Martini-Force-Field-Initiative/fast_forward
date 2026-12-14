@@ -18,7 +18,6 @@
 Main exe for computing interactions.
 """
 import argparse
-import MDAnalysis as mda
 import vermouth.forcefield
 import sys
 from tqdm import tqdm
@@ -28,6 +27,7 @@ from fast_forward.itp_parser_sub import read_itp, guess_interactions
 from fast_forward.interaction_fit import InteractionFitter
 from fast_forward.interactions_to_itp import itp_writer
 from fast_forward.interaction_distribution import interaction_distribution
+from fast_forward.universe_handler import load_in_memory
 from fast_forward.interaction_types import RECOGNISED_INTERACTIONS, VS_TYPES
 from fast_forward.interaction_plots import make_distribution_plot
 from fast_forward.virtual_site_mass import mass_redistribution
@@ -110,9 +110,9 @@ def main():
 
     # load trajectory
     if args.tprfile:
-        u = mda.Universe(args.tprfile, args.trajfile, in_memory=True)
+        u = load_in_memory(args.tprfile, args.trajfile)
     else:
-        u = mda.Universe(args.trajfile, in_memory=True)
+        u = load_in_memory(args.trajfile)
 
     # if itp file is provided use it
     if args.itp_files:

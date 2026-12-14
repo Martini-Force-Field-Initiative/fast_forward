@@ -8,11 +8,16 @@ Units:
 - Interactions written to itp files are in GROMACS units: nm, kJ/mol/nm².
 - Angles and dihedrals are in degrees.
 - SASA is in nm².
+- Times are in ps internally, as MDAnalysis reads them, and in ns in the time
+  series files.
 """
 import numpy as np
 
 #: factor to convert a length in Å (MDAnalysis) to nm (GROMACS)
 ANGSTROM_TO_NM = 0.1
+
+#: factor to convert a time in ps (MDAnalysis) to ns (time series files)
+PS_TO_NS = 1e-3
 
 #: every interaction type: the bins of its distributions, with the axis ``label`` and
 #: ``unit`` of their values; for virtual sites, the itp function types and the

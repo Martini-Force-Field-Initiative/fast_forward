@@ -7,10 +7,10 @@ import sys
 from glob import glob
 from pathlib import Path
 import numpy as np
-import MDAnalysis as mda
 import vermouth.forcefield
 import fast_forward
 from fast_forward.interaction_distribution import interaction_distribution
+from fast_forward.universe_handler import load_in_memory
 from fast_forward.itp_to_ag import ITPInteractionMapper
 from fast_forward.itp_parser_sub import read_itp
 from fast_forward.interaction_plots import make_distribution_plot, make_matrix_plot, make_distances_distribution_plot
@@ -90,9 +90,9 @@ def _main():
 
     # load trajectory
     if args.tprfile:
-        u = mda.Universe(args.tprfile, args.trajfile, in_memory=True)
+        u = load_in_memory(args.tprfile, args.trajfile)
     else:
-        u = mda.Universe(args.trajfile, in_memory=True)
+        u = load_in_memory(args.trajfile)
 
     if args.plots:
         plot_data = defaultdict(dict) # initialize only if needed

@@ -1,7 +1,8 @@
 import sys
 import numpy as np
 from fast_forward.bonded_functions import NORMAL_FUNCS
-from fast_forward.interaction_types import INTERACTIONS, VS_TYPES
+from fast_forward.interaction_types import INTERACTIONS, PS_TO_NS, VS_TYPES
+from fast_forward.universe_handler import frame_times
 
 
 def distribution(series, inter_type, name=""):
@@ -36,6 +37,41 @@ def distribution(series, inter_type, name=""):
     center_points = edges[:-1] + np.diff(edges) / 2.
     return np.transpose((center_points, probs))
 
+def save_series(fname, series, inter_type, times, per="occurrence"):
+    """
+    Save the time series of an interaction (or of the SASA): one row per frame, the
+    time first and then one column per occurrence (or molecule, bead, ...), with the
+    units in the header, e.g. ``# time [ns]   bonds [Å], one column per occurrence (2)``.
+
+    Parameters
+    ----------
+    fname : str or Path
+        file to write
+    series : np.ndarray
+        (n_occurrences * n_frames,) values, all frames of the first occurrence, then of
+        the second, ..., as the distributions pool them; or (n_occurrences, n_frames)
+    inter_type : str
+        interaction type, a key of :data:`INTERACTIONS` with a unit
+    times : np.ndarray
+        (n_frames,) time of every frame (ps, as MDAnalysis gives it); written in ns
+    per : str
+        what one column is, for the header
+    """
+    times = np.asarray(times) * PS_TO_NS
+    columns = np.asarray(series).reshape(-1, len(times))
+    unit = INTERACTIONS[inter_type]['unit']
+    header = f"time [ns]   {inter_type} [{unit}], one column per {per} ({len(columns)})"
+    np.savetxt(fname, np.column_stack([times, columns.T]), header=header, encoding='utf-8')
+
+def save_distribution(fname, distr, inter_type):
+    """
+    Save a distribution from :func:`distribution` with the units of its columns in
+    the header, e.g. ``# bin centre [Å]   probability density [1/Å]``.
+    """
+    unit = INTERACTIONS[inter_type]['unit']
+    np.savetxt(fname, distr, header=f"bin centre [{unit}]   probability density [1/{unit}]",
+               encoding='utf-8')
+
 def interaction_distribution(u, inter_name, pair_idxs, group_name="", prefix="", save=None, parameters=[]):
     # i.e. if inter_type not one of virtual_sitesn, virtual_sites3fd, etc.
     if inter_name not in VS_TYPES:
@@ -47,18 +83,18 @@ def interaction_distribution(u, inter_name, pair_idxs, group_name="", prefix="",
             time_series[idx*nframes:(idx+1)*nframes] = NORMAL_FUNCS[inter_name](*pair_pos)
 
         if save:
-            np.savetxt("{dir}/{prefix}{name}_{inter_type}.dat".format(dir=save,
-                                                                name=group_name,
-                                                                inter_type=inter_type,
-                                                                prefix=prefix),
-                       time_series)
+            save_series("{dir}/{prefix}{name}_{inter_type}.dat".format(dir=save,
+                                                                 name=group_name,
+                                                                 inter_type=inter_type,
+                                                                 prefix=prefix),
+                        time_series, inter_type, frame_times(u.trajectory))
         distr = distribution(time_series, inter_type, group_name)
         if save:
-            np.savetxt("{dir}/{prefix}{name}_{inter_type}_distr.dat".format(dir=save,
-                                                                      name=group_name,
-                                                                      inter_type=inter_type,
-                                                                      prefix=prefix),
-                       distr)
+            save_distribution("{dir}/{prefix}{name}_{inter_type}_distr.dat".format(dir=save,
+                                                                             name=group_name,
+                                                                             inter_type=inter_type,
+                                                                             prefix=prefix),
+                              distr, inter_type)
         return distr, inter_type
 
     else:
