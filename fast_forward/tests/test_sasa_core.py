@@ -9,7 +9,8 @@ import sys
 import numpy as np
 import pytest
 
-from fast_forward.interaction_distribution import INTERACTIONS, RECOGNISED_INTERACTIONS, distribution
+from fast_forward.interaction_distribution import distribution
+from fast_forward.interaction_types import INTERACTIONS, RECOGNISED_INTERACTIONS
 from fast_forward.tests.datafiles import ENV
 
 
@@ -124,7 +125,6 @@ def test_find_dummies(beads, expected):
 
 
 def test_score_sasa_invalid():
-    from fast_forward.interaction_distribution import INTERACTIONS
     from fast_forward.sasa_assessment import score_sasa
     bins = INTERACTIONS['sasa']['bins']
     centres = (bins[:-1] + bins[1:]) / 2

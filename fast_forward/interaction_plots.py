@@ -6,7 +6,7 @@ Functions for plotting fitted interaction distributions
 import matplotlib.pyplot as plt
 import numpy as np
 import pickle
-from .interaction_distribution import INTERACTIONS
+from .interaction_types import INTERACTIONS
 from collections import defaultdict
 
 X_LABELS={'bonds': 'Distance [Å]',

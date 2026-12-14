@@ -2,6 +2,7 @@ import numpy as np
 from numba import njit, prange
 from fast_forward.linalg_functions import vector_angle_degrees, dihedral_angle
 from lmfit import create_params, minimize
+from fast_forward.interaction_types import ANGSTROM_TO_NM
 
 
 @njit(parallel=True)
@@ -47,8 +48,8 @@ def _vs2_func(pars, x, positions):
 
 def _vs2(arr1, arr2, arr3):
     fit_params = create_params(a=1)
-    pos_list = [arr2 / 10, arr3 / 10]  # convert to nm
-    fit = minimize(_vs2_func, fit_params, args=(arr1 / 10, pos_list,))
+    pos_list = [arr2 * ANGSTROM_TO_NM, arr3 * ANGSTROM_TO_NM]
+    fit = minimize(_vs2_func, fit_params, args=(arr1 * ANGSTROM_TO_NM, pos_list,))
     ab = np.array([fit.params["a"].value])
     return ab
 
@@ -66,8 +67,8 @@ def _vs2fd_func(pars, x, positions):
 
 def _vs2fd(arr1, arr2, arr3):
     fit_params = create_params(a=1)
-    pos_list = [arr2 / 10, arr3 / 10]  # convert to nm
-    fit = minimize(_vs2fd_func, fit_params, args=(arr1 / 10, pos_list,))
+    pos_list = [arr2 * ANGSTROM_TO_NM, arr3 * ANGSTROM_TO_NM]
+    fit = minimize(_vs2fd_func, fit_params, args=(arr1 * ANGSTROM_TO_NM, pos_list,))
     ab = np.array([fit.params["a"].value])
     return ab
 
@@ -83,8 +84,8 @@ def _vs3_func(pars, x, positions):
 
 def _vs3(arr1, arr2, arr3, arr4):
     fit_params = create_params(a=1, b=1)
-    pos_list = [arr2 / 10, arr3 / 10, arr4 / 10]  # convert to nm
-    fit = minimize(_vs3_func, fit_params, args=(arr1 / 10, pos_list,))
+    pos_list = [arr2 * ANGSTROM_TO_NM, arr3 * ANGSTROM_TO_NM, arr4 * ANGSTROM_TO_NM]
+    fit = minimize(_vs3_func, fit_params, args=(arr1 * ANGSTROM_TO_NM, pos_list,))
     ab = np.array([fit.params["a"].value, fit.params["b"].value])
     return ab
 
@@ -107,8 +108,8 @@ def _vs3fd_func(pars, x, positions):
 
 def _vs3fd(arr1, arr2, arr3, arr4):
     fit_params = create_params(a=1, b=1)
-    pos_list = [arr2 / 10, arr3 / 10, arr4 / 10]  # convert to nm
-    fit = minimize(_vs3fd_func, fit_params, args=(arr1 / 10, pos_list,))
+    pos_list = [arr2 * ANGSTROM_TO_NM, arr3 * ANGSTROM_TO_NM, arr4 * ANGSTROM_TO_NM]
+    fit = minimize(_vs3fd_func, fit_params, args=(arr1 * ANGSTROM_TO_NM, pos_list,))
     ab = np.array([fit.params["a"].value, fit.params["b"].value])
     return ab
 
@@ -130,8 +131,8 @@ def _vs3out_func(pars, x, positions):
 
 def _vs3out(arr1, arr2, arr3, arr4):
     fit_params = create_params(a=1, b=1, c=1)
-    pos_list = [arr2 / 10, arr3 / 10, arr4 / 10]  # convert to nm
-    fit = minimize(_vs3out_func, fit_params, args=(arr1 / 10, pos_list,))
+    pos_list = [arr2 * ANGSTROM_TO_NM, arr3 * ANGSTROM_TO_NM, arr4 * ANGSTROM_TO_NM]
+    fit = minimize(_vs3out_func, fit_params, args=(arr1 * ANGSTROM_TO_NM, pos_list,))
     abc = np.array([fit.params["a"].value, fit.params["b"].value, fit.params["c"].value])
 
     return abc

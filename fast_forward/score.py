@@ -1,7 +1,8 @@
 import numpy as np
 import re
 from pathlib import Path
-from fast_forward.interaction_distribution import INTERACTIONS, interaction_distribution
+from fast_forward.interaction_distribution import interaction_distribution
+from fast_forward.interaction_types import INTERACTIONS
 from fast_forward.itp_to_ag import find_mol_indices
 from collections import defaultdict
 

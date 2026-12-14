@@ -20,6 +20,7 @@ from MDAnalysis.core.topologyattrs import Moltypes, Molnums
 from pysmiles import PTE
 from pysmiles.smiles_helper import correct_aromatic_rings, increment_bond_orders
 from fast_forward.hydrogen import BUILD_HYDRO, find_helper_atoms
+from fast_forward.interaction_types import ANGSTROM_TO_NM
 from tqdm import tqdm
 import pysmiles
 
@@ -144,7 +145,7 @@ class UniverseHandler(mda.Universe):
             molecule = self.select_atoms(f"molnum {idxs[0]}")
             bonds = [tuple(indices) for indices in molecule.bonds.indices]
             eles = [self.mass_to_element(mass) for mass in molecule.masses]
-            lengths = {bond: length/10. for bond, length in zip(bonds, molecule.bonds.values())}
+            lengths = {bond: length * ANGSTROM_TO_NM for bond, length in zip(bonds, molecule.bonds.values())}
             g = nx.Graph()
             g.add_edges_from(bonds)
             nx.set_edge_attributes(g, lengths, 'length')

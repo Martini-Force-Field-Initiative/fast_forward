@@ -9,6 +9,7 @@ from MDAnalysis.units import constants
 import lmfit
 from collections import defaultdict
 from vermouth.molecule import Interaction
+from fast_forward.interaction_types import ANGSTROM_TO_NM
 
 # fitted angle force constants (kJ/mol/rad^2) above this (or above the cap, if lower) raise a warning
 ANGLE_FC_WARNING = 250
@@ -290,9 +291,9 @@ class InteractionFitter:
         initial_center = gaussian_fit.params["center"].value
         initial_sigma = gaussian_fit.params["sigma"].value
 
-        # need this here because mdanalysis read gromacs coords in angstroms but need in nm.
-        center = np.round(initial_center / 10, self.precision)
-        sigma = np.round((self.kb * self.temperature) / ((initial_sigma / 10) ** 2), self.precision)
+        # the distribution is in Å (MDAnalysis), the itp needs nm and kJ/mol/nm^2
+        center = np.round(initial_center * ANGSTROM_TO_NM, self.precision)
+        sigma = np.round((self.kb * self.temperature) / ((initial_sigma * ANGSTROM_TO_NM) ** 2), self.precision)
 
         self.fit_parameters['bonds'][group_name] = [center, sigma]
 
