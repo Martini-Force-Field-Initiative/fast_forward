@@ -5,10 +5,60 @@ from fast_forward.interaction_types import INTERACTIONS, PS_TO_NS, VS_TYPES
 from fast_forward.universe_handler import frame_times
 
 
-def distribution(series, inter_type, name=""):
+def edges_from_centres(centres):
     """
-    Distribution of the values of an interaction (or of the SASA) in the bins
-    defined for its type in :data:`INTERACTIONS`, which are also used for scoring.
+    Bin edges of a distribution with evenly spaced bins, from its bin centres (the
+    first column of a distribution file).
+
+    Raises
+    ------
+    ValueError
+        if there are fewer than two bins or they are not evenly spaced
+    """
+    centres = np.asarray(centres, dtype=float)
+    if len(centres) < 2:
+        raise ValueError("A distribution needs at least two bins to know their width.")
+    widths = np.diff(centres)
+    width = np.median(widths)
+    if not (width > 0 and np.allclose(widths, width, rtol=1e-6, atol=0)):
+        raise ValueError("The bins of the distribution are not evenly spaced.")
+    return np.append(centres - width / 2, centres[-1] + width / 2)
+
+def common_grid(ref_centres, series):
+    """
+    Bins on which a series is compared with a reference distribution: the bins of the
+    reference, extended by bins of the same width until they cover the series, so that
+    no value of the series is lost.
+
+    Parameters
+    ----------
+    ref_centres : np.ndarray
+        (n_bins,) bin centres of the reference, evenly spaced
+    series : np.ndarray
+        values to compare, e.g. a time series; values that are not finite are ignored
+
+    Returns
+    -------
+    edges : np.ndarray
+        bin edges covering the reference and the series
+    ref_bins : slice
+        the bins of the reference within ``edges``
+    """
+    edges = edges_from_centres(ref_centres)
+    width = edges[1] - edges[0]
+    series = series[np.isfinite(np.asarray(series, dtype=float))]
+    below = above = 0
+    if series.size:
+        below = max(0, int(np.ceil((edges[0] - series.min()) / width)))
+        above = max(0, int(np.ceil((series.max() - edges[-1]) / width)))
+    # integer multiples of the width from the first edge, so the bins stay evenly spaced
+    edges = edges[0] + width * np.arange(-below, len(edges) + above)
+    return edges, slice(below, below + len(ref_centres))
+
+def distribution(series, inter_type, name="", bins=None):
+    """
+    Distribution of the values of an interaction (or of the SASA) in ``bins``, by default
+    the bins defined for its type in :data:`INTERACTIONS`.
 
     Values outside of the bins are not counted; a warning reports how many.
 
@@ -20,13 +70,16 @@ def distribution(series, inter_type, name=""):
         interaction type, a key of :data:`INTERACTIONS` with bins
     name : str
         name of the interaction group or molecule, for the warning
+    bins : np.ndarray, optional
+        bin edges, e.g. from :func:`common_grid`
 
     Returns
     -------
     np.ndarray
         (n_bins, 2) columns: bin centre, probability density
     """
-    bins = INTERACTIONS[inter_type]['bins']
+    if bins is None:
+        bins = INTERACTIONS[inter_type]['bins']
     series = np.asarray(series)
     outside = np.count_nonzero((series < bins[0]) | (series > bins[-1]))
     if outside:
@@ -72,29 +125,50 @@ def save_distribution(fname, distr, inter_type):
     np.savetxt(fname, distr, header=f"bin centre [{unit}]   probability density [1/{unit}]",
                encoding='utf-8')
 
-def interaction_distribution(u, inter_name, pair_idxs, group_name="", prefix="", save=None, parameters=[]):
+def interaction_time_series(u, inter_type, pair_idxs):
+    """
+    Values of an interaction in every frame of the (in-memory) trajectory of ``u``, for
+    every occurrence of it: all frames of the first occurrence, then of the second, ...
+
+    Parameters
+    ----------
+    u : MDAnalysis.Universe
+        universe with its trajectory in memory
+    inter_type : str
+        interaction type, a key of :data:`NORMAL_FUNCS` (not a virtual site)
+    pair_idxs : list of np.ndarray
+        atom indices of every occurrence of the interaction
+
+    Returns
+    -------
+    np.ndarray
+        (n_occurrences * n_frames,) values
+    """
+    nframes = u.trajectory.n_frames
+    time_series = np.zeros((len(pair_idxs) * nframes))
+    for idx, idxs in enumerate(pair_idxs):
+        pair_pos = [u.trajectory.coordinate_array[:, pair, :] for pair in idxs]
+        time_series[idx*nframes:(idx+1)*nframes] = NORMAL_FUNCS[inter_type](*pair_pos)
+    return time_series
+
+def save_interaction(save, prefix, group_name, inter_type, time_series, distr, times):
+    """
+    Save the time series and the distribution of an interaction to
+    ``<save>/<prefix><group_name>_<inter_type>[_distr].dat``.
+    """
+    stem = f"{save}/{prefix}{group_name}_{inter_type}"
+    save_series(f"{stem}.dat", time_series, inter_type, times)
+    save_distribution(f"{stem}_distr.dat", distr, inter_type)
+
+def interaction_distribution(u, inter_name, pair_idxs, group_name="", prefix="", save=None, parameters=[],
+                             bins=None):
     # i.e. if inter_type not one of virtual_sitesn, virtual_sites3fd, etc.
     if inter_name not in VS_TYPES:
         inter_type = inter_name
-        nframes = u.trajectory.n_frames
-        time_series = np.zeros((len(pair_idxs) * nframes))
-        for idx, idxs in enumerate(pair_idxs):
-            pair_pos = [u.trajectory.coordinate_array[:, pair, :] for pair in idxs]
-            time_series[idx*nframes:(idx+1)*nframes] = NORMAL_FUNCS[inter_name](*pair_pos)
-
+        time_series = interaction_time_series(u, inter_type, pair_idxs)
+        distr = distribution(time_series, inter_type, group_name, bins=bins)
         if save:
-            save_series("{dir}/{prefix}{name}_{inter_type}.dat".format(dir=save,
-                                                                 name=group_name,
-                                                                 inter_type=inter_type,
-                                                                 prefix=prefix),
-                        time_series, inter_type, frame_times(u.trajectory))
-        distr = distribution(time_series, inter_type, group_name)
-        if save:
-            save_distribution("{dir}/{prefix}{name}_{inter_type}_distr.dat".format(dir=save,
-                                                                             name=group_name,
-                                                                             inter_type=inter_type,
-                                                                             prefix=prefix),
-                              distr, inter_type)
+            save_interaction(save, prefix, group_name, inter_type, time_series, distr, frame_times(u.trajectory))
         return distr, inter_type
 
     else:

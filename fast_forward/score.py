@@ -1,19 +1,47 @@
 import numpy as np
 import re
 from pathlib import Path
-from fast_forward.interaction_distribution import interaction_distribution
-from fast_forward.interaction_types import INTERACTIONS
+from fast_forward.interaction_distribution import interaction_time_series, common_grid
 from fast_forward.itp_to_ag import find_mol_indices
 from collections import defaultdict
 
 def hellinger(p,q):
     return np.round(np.sqrt(np.sum(np.power((np.sqrt(p) - np.sqrt(q)),2))) / np.sqrt(2),2)
 
-def std_dev_hist(hist, bins):
-    bin_centers = (bins[:-1] + bins[1:]) / 2
-    return np.sqrt(np.cov(bin_centers, aweights=hist, bias=True))
+def std_dev_hist(hist, centres):
+    return np.sqrt(np.cov(centres, aweights=hist, bias=True))
 
-def calc_score(ref, test, weights=None, interaction_type='distances'):
+def reference_comparison(reference_data, series):
+    """
+    Histogram ``series`` on the bins of a reference distribution, extended to cover the
+    series (see :func:`~fast_forward.interaction_distribution.common_grid`), so that
+    simulated values outside of the reference range count against the score instead
+    of being dropped. The reference is zero in the added bins.
+
+    Parameters
+    ----------
+    reference_data : np.ndarray
+        (n_bins, 2) reference distribution: bin centre, probability density
+    series : np.ndarray
+        simulated values, e.g. a time series
+
+    Returns
+    -------
+    x : np.ndarray
+        bin centres of the common bins
+    ref_probs : np.ndarray
+        reference probability density on these bins
+    sim_probs : np.ndarray
+        simulated probability density on these bins
+    """
+    edges, ref_bins = common_grid(reference_data.T[0], series)
+    ref_probs = np.zeros(len(edges) - 1)
+    ref_probs[ref_bins] = reference_data.T[1]
+    sim_probs, _ = np.histogram(series, bins=edges, density=True)
+    x = edges[:-1] + np.diff(edges) / 2
+    return x, ref_probs, sim_probs
+
+def calc_score(ref, test, centres, weights=None):
     '''
     Compute the score between two distributions.
     The score is a weighted sum of the Hellinger distance and the difference in means of the distributions
@@ -23,11 +51,11 @@ def calc_score(ref, test, weights=None, interaction_type='distances'):
     ref : np.ndarray
         Reference distribution.
     test : np.ndarray
-        Test distribution.
+        Test distribution, on the same bins.
+    centres : np.ndarray
+        Bin centres of both distributions.
     weights : list
         Weights with which to calculate the final score. Should be ordered [Hellinger weight, non-Hellinger weight]
-    interaction_type : str
-        interaction type to calculate the score for.
 
     Returns
     -------
@@ -37,14 +65,11 @@ def calc_score(ref, test, weights=None, interaction_type='distances'):
     if weights is None:
         weights = [0.7, 0.3]
 
-    bins=INTERACTIONS[interaction_type]['bins']
     ref = ref / np.sum(ref) if np.sum(ref) > 0 else ref # normalize distributions
     test = test / np.sum(test) if np.sum(test) > 0 else test
 
-    bin_centers = (bins[:-1] + bins[1:]) / 2
-
-    mean_diff = np.average(bin_centers, weights=ref) - np.average(bin_centers, weights=test)
-    mean_diff_norm = mean_diff / (2 * std_dev_hist(ref, bins)) # normalize mean difference by standard deviation of reference distribution
+    mean_diff = np.average(centres, weights=ref) - np.average(centres, weights=test)
+    mean_diff_norm = mean_diff / (2 * std_dev_hist(ref, centres)) # normalize mean difference by standard deviation of reference distribution
     mean_diff_norm = np.min([np.abs(mean_diff_norm), 1]) # 1 as maximum penalty
 
     score = hellinger(ref, test) * weights[0] + mean_diff_norm * weights[1] # score is a weighted sum of Hellinger distance and mean difference normalized by standard deviation
@@ -98,9 +123,7 @@ def score_matrix(molname, block, universe, file_map: dict, file_prefix: str, hel
             indices = find_mol_indices(universe,
                             atoms,
                             molname)
-            distr = interaction_distribution(universe, 'distances', indices)
-            # calculate simulation distribution
-            probs = distr[0].T[1]
+            series = interaction_time_series(universe, 'distances', indices)
 
             reference_name = f"{file_prefix}{group_name}_distances_distr.dat"
             try:
@@ -113,7 +136,9 @@ def score_matrix(molname, block, universe, file_map: dict, file_prefix: str, hel
                 raise FileNotFoundError(msg) from None
 
             reference_data = np.genfromtxt(ref_file)
-            
+            # simulated distribution on the bins of the reference, extended to cover the simulation
+            x, ref_probs, probs = reference_comparison(reference_data, series)
+
             # if the distance is constrained, the mean difference is weighted more
             if {node1, node2} in constraints and not include_constraints:
                 weights = [0.2, 0.8] # can be adjusted in the future
@@ -121,10 +146,10 @@ def score_matrix(molname, block, universe, file_map: dict, file_prefix: str, hel
                 weights = [hellinger_weight, 1-hellinger_weight]
 
             # calculate score and populate matrix
-            score = calc_score(reference_data.T[1], probs, weights, interaction_type='distances')
+            score = calc_score(ref_probs, probs, x, weights)
             score_matrix[node1, node2] = float(score)
             score_matrix[node2, node1] = float(score)
-            plot_data['distances'][group_name] = {"x": reference_data.T[0],
-                                                    "Reference": reference_data.T[1],
+            plot_data['distances'][group_name] = {"x": x,
+                                                    "Reference": ref_probs,
                                                     'Simulated': probs}
     return score_matrix, plot_data

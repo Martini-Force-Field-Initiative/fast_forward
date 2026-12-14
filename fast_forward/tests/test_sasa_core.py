@@ -130,17 +130,16 @@ def test_score_sasa_invalid():
     centres = (bins[:-1] + bins[1:]) / 2
     n_bins = len(centres)
     gauss = np.exp(-((np.arange(n_bins) - n_bins / 2) / 5)**2)
-    reference = np.column_stack([centres, gauss])
-    h_score, score, _ = score_sasa(gauss, reference, 0.7)
+    h_score, score, _ = score_sasa(centres, gauss, gauss, 0.7)
     assert h_score == pytest.approx(0) and score == pytest.approx(0)
     # empty or NaN distributions, and a reference without spread (NaN score), are not scored
-    assert score_sasa(np.zeros(n_bins), reference, 0.7) is None
-    assert score_sasa(np.full(n_bins, np.nan), reference, 0.7) is None
-    assert score_sasa(gauss, np.column_stack([centres, np.full(n_bins, np.nan)]), 0.7) is None
+    assert score_sasa(centres, gauss, np.zeros(n_bins), 0.7) is None
+    assert score_sasa(centres, gauss, np.full(n_bins, np.nan), 0.7) is None
+    assert score_sasa(centres, np.full(n_bins, np.nan), gauss, 0.7) is None
     delta = np.zeros(n_bins)
     delta[n_bins // 2] = 1
     with np.errstate(invalid='ignore', divide='ignore'):
-        assert score_sasa(delta, np.column_stack([centres, delta]), 0.7) is None
+        assert score_sasa(centres, delta, delta, 0.7) is None
 
 
 def test_read_bead_table(tmp_path):
