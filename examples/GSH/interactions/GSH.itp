@@ -1,0 +1,64 @@
+; This file was generated using the following command:
+; ff_inter -f examples/GSH/CG/mapped.xtc -s examples/GSH/interactions/mapped.tpr -i examples/GSH/GSH_initial.itp -max-dihedral 10 -interactions comments -dists
+; 
+
+; Please cite the following papers:
+; {Brasnett, C; Fidlin, M; Duve, T; Thallmair, S; Marrink, S J; Grünewald, F;   {Journal of Chemical Information and Modeling  {2026;  {10.1021/acs.jcim.6c01107
+; Kroon, P C; Grunewald, F; Barnoud, J; van Tilburg, M; Souza, P C; Wassenaar, T A; Marrink, S J;  elife 2024; 10.7554/elife.90627.2
+
+[ moleculetype ]
+GSH 1
+
+[ atoms ]
+1 SQ5n 1 GSH CAC1 1 -1.0 
+2 Q4p  1 GSH AMC1 2  1.0 
+3 P2   1 GSH AMD1 3  0.0 
+4 TC6  1 GSH SUL1 4  0.0 
+5 P2   1 GSH AMD2 5  0.0 
+6 SQ5n 1 GSH CAC2 6 -1.0 
+
+[ bonds ]
+1 2 1 0.278 5717.075 ; CAC1_AMC1
+3 4 1 0.273 4900.223 ; AMD1_SUL1
+3 5 1 0.357 8109.482 ; AMD1_AMD2
+
+#ifdef FLEXIBLE
+5 6 1 0.284 10000 ; AMD2_CAC2
+2 3 1 0.415 10000 ; AMC1_AMD1
+#endif
+
+[ constraints ]
+#ifndef FLEXIBLE
+5 6 1 0.284 ; AMD2_CAC2
+2 3 1 0.415 ; AMC1_AMD1
+#endif
+
+[ angles ]
+1 2 3 10 114.454 36.891 ; CAC1_AMC1_AMD1
+2 3 4 10 128.941 52.368 ; AMC1_AMD1_SUL1
+2 3 5 10 133.35 45.933 ; AMC1_AMD1_AMD2
+4 3 5 1 82.355 77.907 ; SUL1_AMD1_AMD2
+3 5 6 10 124.6 149.848 ; AMD1_AMD2_CAC2
+
+[ dihedrals ]
+; AMC1_AMD1_AMD2_CAC2
+2 3 5 6 9 38.37 -1.998 1 ; AMC1_AMD1_AMD2_CAC2
+2 3 5 6 9 19.489 -0.235 2 ; AMC1_AMD1_AMD2_CAC2
+2 3 5 6 9 136.236 -0.228 3 ; AMC1_AMD1_AMD2_CAC2
+2 3 5 6 9 -29.123 0.471 4 ; AMC1_AMD1_AMD2_CAC2
+2 3 5 6 9 121.978 -0.236 5 ; AMC1_AMD1_AMD2_CAC2
+2 3 5 6 9 98.438 -0.478 6 ; AMC1_AMD1_AMD2_CAC2
+2 3 5 6 9 -122.709 -0.379 7 ; AMC1_AMD1_AMD2_CAC2
+2 3 5 6 9 41.964 0.336 8 ; AMC1_AMD1_AMD2_CAC2
+
+; CAC1_AMC1_AMD1_AMD2
+1 2 3 5 9 -89.268 -1.188 1 ; CAC1_AMC1_AMD1_AMD2
+1 2 3 5 9 18.525 -0.577 2 ; CAC1_AMC1_AMD1_AMD2
+1 2 3 5 9 -127.182 -0.517 3 ; CAC1_AMC1_AMD1_AMD2
+1 2 3 5 9 31.363 -0.444 4 ; CAC1_AMC1_AMD1_AMD2
+
+; CAC1_AMC1_AMD1_SUL1
+1 2 3 4 9 161.872 -1.341 1 ; CAC1_AMC1_AMD1_SUL1
+1 2 3 4 9 90.925 -0.523 2 ; CAC1_AMC1_AMD1_SUL1
+1 2 3 4 9 -113.351 -0.906 3 ; CAC1_AMC1_AMD1_SUL1
+

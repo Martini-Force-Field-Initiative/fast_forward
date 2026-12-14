@@ -174,8 +174,13 @@ def make_distances_distribution_plot(plot_data, atom_names, save_plot_data=False
     '''
 
     natoms = len(atom_names)
+    if natoms < 2:
+        print("Need at least two atoms to plot distance distributions!")
+        return
     if not axarr:
-        fig ,axarr = plt.subplots(natoms-1,natoms-1,figsize=(natoms*2,natoms),gridspec_kw={'wspace':0.05,'hspace':0.4})
+        # squeeze=False keeps axarr 2-D even for a single pair (2 atoms -> 1x1 grid)
+        fig, axarr = plt.subplots(natoms-1, natoms-1, figsize=(max(natoms*2, 6), max(natoms, 3)),
+                                  gridspec_kw={'wspace':0.05,'hspace':0.4}, squeeze=False)
 
     parsed_names = [name.split("_") for name in atom_names]
     for i in range(natoms-1):
@@ -199,7 +204,7 @@ def make_distances_distribution_plot(plot_data, atom_names, save_plot_data=False
     # add legend next to last plot
     axarr[natoms-2, natoms-2].legend(loc='upper left', fontsize=10, bbox_to_anchor=(-1, 0.75), frameon=False)
     
-    fig.suptitle('Distance Distribution Plots', fontsize=16)
+    fig.suptitle('Distance Distribution Plots', fontsize=16, y=1.02)
 
     if save_plot_data:
         pickle.dump(plot_data, open('plot_data_distribution.p', 'wb'))

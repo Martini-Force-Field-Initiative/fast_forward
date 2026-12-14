@@ -11,6 +11,10 @@ import lmfit
 from collections import defaultdict
 from vermouth.molecule import Interaction
 
+# fitted angle force constants (kJ/mol/rad^2) above this (or above the cap, if lower) raise a warning
+ANGLE_FC_WARNING = 250
+
+
 def _is_part_of_dihedral(angle_atoms, dihedrals):
     """
     Check if an angle is part of a dihedral
@@ -27,15 +31,15 @@ def _is_part_of_dihedral(angle_atoms, dihedrals):
     bool
         True if angle is part of a dihedral, False otherwise
     """
-    match = False
     for dih in dihedrals:
-        match = (
+        if (
             np.array_equal(angle_atoms, dih[0:3]) or
             np.array_equal(angle_atoms, dih[1:4]) or
             np.array_equal(angle_atoms[::-1], dih[0:3]) or
             np.array_equal(angle_atoms[::-1], dih[1:4])
-        )
-    return match
+        ):
+            return True
+    return False
 
 def _gaussian_fitter(x, y, initial_center, initial_sigma, initial_amplitude):
     """
@@ -100,14 +104,15 @@ class InteractionFitter:
     interactions_dict: defaultdict  # <-- Add this line
 
     def __init__(self, precision, temperature, constraint_converter,
-                 max_dihedrals, dihedral_scaling, use_aic_penalty=True):
+                 max_dihedrals, dihedral_scaling, use_aic_penalty=True,
+                 max_angle_fc=600):
         '''
 
         Parameters
         ----------
         precision: int
             precision to round values to for writing
-        temperature: int
+        temperature: float
             temperature of interaction distribution in boltzmann inversion
         constraint_converter: int
             threshold above which to convert bonds to constraints
@@ -117,6 +122,8 @@ class InteractionFitter:
             use Akaike Information Criterion (AIC) statistic to decide if an
             additional term in the dihedral fitting is benefitial. This option
             minimizes the number of terms used to fit an dihedral (default: True)
+        max_angle_fc: float
+            maximum force constant (kJ/mol/rad^2) written for angles; larger fitted values are capped
         '''
         self.__dihedrals = None
         self.precision = precision
@@ -126,6 +133,7 @@ class InteractionFitter:
         self.max_dihedrals = max_dihedrals
         self.dihedral_scaling = dihedral_scaling
         self.use_aic_penalty = use_aic_penalty
+        self.max_angle_fc = max_angle_fc
         # this will store the interactions
         self.interactions_dict = defaultdict(list)
         self.fit_parameters = defaultdict(dict)
@@ -176,13 +184,17 @@ class InteractionFitter:
 
         """
         x, y = data.T
+        # spread of the distribution itself; x spans the whole histogram range
+        # (0-180), so x.std() would be ~52 deg regardless of the data
+        mean = np.average(x, weights=y)
+        std = np.sqrt(np.average((x - mean) ** 2, weights=y))
         gaussian_fit = _gaussian_fitter(x, y,
                                         initial_center=dict(value=x[y.argmax()],
                                                             min=x[y.argmax()] - 20,
                                                             max=x[y.argmax()] + 20),
-                                        initial_sigma=dict(value=x.std(),
-                                                           min=x.std() / 4,
-                                                           max=x.std() * 1.5),
+                                        initial_sigma=dict(value=std,
+                                                           min=std / 4,
+                                                           max=std * 1.5),
                                         initial_amplitude=dict(value=y.max(), min=0)
                                         )
 
@@ -190,9 +202,11 @@ class InteractionFitter:
         initial_sigma = gaussian_fit.params["sigma"].value
 
         center = np.round(initial_center, self.precision)
-        sin_term = np.sin(np.deg2rad(float(center))) ** 2
+        # Boltzmann inversion of a Gaussian in theta. Angles are written as
+        # type 1 (harmonic) or type 10 (restricted bending); both reduce to
+        # 1/2 k (theta - theta0)^2 near theta0, so k = RT / sigma^2.
         var = np.deg2rad(initial_sigma) ** 2
-        sigma = np.round((self.kb * self.temperature) / (sin_term * var), self.precision)
+        sigma = np.round((self.kb * self.temperature) / var, self.precision)
 
         self.fit_parameters['angles'][group_name] = [center, sigma]
 
@@ -249,17 +263,24 @@ class InteractionFitter:
         x = np.linspace(-np.pi, np.pi, 360)
         y = data.T[1]
 
-        # take care of periodic effects for improper dihedrals
-        x_gauss = np.linspace(-2*np.pi, 2*np.pi, 720)
-        y_gauss = np.tile(y, 2)
+        # take care of periodic effects for improper dihedrals: lay out three
+        # periods of the data on their own bin centers and fit within one
+        # period around the peak, so a peak at the +-180 wrap stays whole.
+        # The peak is the circular mean, which noisy, sparse data doesn't
+        # throw off the way the highest bin can.
+        x_bins = np.radians(data.T[0])
+        peak = np.arctan2(np.sum(y * np.sin(x_bins)), np.sum(y * np.cos(x_bins)))
+        x_gauss = np.concatenate([x_bins - 2*np.pi, x_bins, x_bins + 2*np.pi])
+        y_gauss = np.tile(y, 3)
+        window = np.abs(x_gauss - peak) <= np.pi
 
         # first try fitting a gaussian to the data in case we have an improper dihedral
-        gaussian_result = _gaussian_fitter(x_gauss[120:-120],
-                                           y_gauss[120:-120],
-                                           initial_center=dict(value=x[y.argmax()],
-                                                               min=-np.pi,
-                                                               max=np.pi),
-                                           initial_sigma=dict(value=1,
+        gaussian_result = _gaussian_fitter(x_gauss[window],
+                                           y_gauss[window],
+                                           initial_center=dict(value=peak,
+                                                               min=peak - np.pi/2,
+                                                               max=peak + np.pi/2),
+                                           initial_sigma=dict(value=0.5,
                                                               min=0,
                                                               max=np.pi/3),
                                            initial_amplitude=dict(value=y.max())
@@ -321,8 +342,8 @@ class InteractionFitter:
                                                                                                             x)}
 
         else:
-            # transform the centre back into the correct domain after fitting to account for periodicity.
-            c0 = (gaussian_result.params['center'].value + (2*np.pi)) % (2*np.pi) - np.pi
+            # bring the centre back into [-pi, pi)
+            c0 = (gaussian_result.params['center'].value + np.pi) % (2*np.pi) - np.pi
 
             center = np.round(c0, self.precision)
             sigma = np.round((self.kb * self.temperature) / ((gaussian_result.params['sigma']) ** 2), self.precision)
@@ -358,7 +379,11 @@ class InteractionFitter:
 
     @property
     def dihedrals(self):
-        return getattr(self, "__dihedrals", [])
+        # self.__dihedrals, not getattr(self, "__dihedrals"): the attribute is
+        # stored under its mangled name (_InteractionFitter__dihedrals), so a
+        # string lookup always missed it and returned [], and no angle ever
+        # counted as part of a dihedral (never written as type 10)
+        return self.__dihedrals or []
 
     @dihedrals.setter
     def dihedrals(self, interaction_groups):
@@ -403,8 +428,16 @@ class InteractionFitter:
             parameters = self.fit_parameters['angles'][group_name]
             center, sigma = parameters
 
-            # empirically derived. if sigma too big, angles get very unstable.
-            sigma = min(sigma, 150)
+            # stiff angles get unstable, so cap the force constant
+            fitted_fc = sigma
+            sigma = min(sigma, self.max_angle_fc)
+            # warn above 250, or above the cap if that is lower
+            warn_threshold = min(ANGLE_FC_WARNING, self.max_angle_fc)
+            if fitted_fc > warn_threshold:
+                capped = (f" Capped to {sigma:g} (-max-angle-fc)." if sigma < fitted_fc
+                          else " Lower the cap with -max-angle-fc if needed.")
+                print((f"WARNING: Angle {group_name} has a fitted force constant of {fitted_fc:.0f} kJ/mol/rad^2, "
+                       f"above {warn_threshold:g} kJ/mol/rad^2. Such stiff angles may cause instabilities.{capped}"))
             
             if _is_part_of_dihedral(atoms[0], self.dihedrals): # only assign type 10 if part of a dihedral and theta_0 < 160
                 if float(center) < 160: # empirically derived. For theta_0 > 160, significant ptl energy for type 10 at equilibrium, so enforce type 1.

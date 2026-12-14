@@ -30,6 +30,9 @@ Options
   -plot-data            Save a pickle file containing the input data for the plots (default: False)
   -constraints CONSTRAINT_CONVERT
                         Force constant above which to convert bonds to constraints (default: 10000)
+  -max-angle-fc MAX_ANGLE_FC
+                        Maximum force constant (kJ/mol/rad^2) for angles; larger fitted values are capped. Fitted
+                        values above 250 (or above the cap, if lower) raise a warning (default: 600)
   -temperature TEMPERATURE
                         Temperature to use in Boltzmann inversion (default: 310)
   -precision PRECISION  Precision of variables written to itp (default: 3)
@@ -37,9 +40,9 @@ Options
                         Maximum multiplicity of dihedral to try stacking during dihedral fitting (default: 10)
   -dihedral-scaling DIHEDRAL_SCALING
                         Scale factor for strength of proper dihedral terms from fit to potential (default: 1000.0)
-  -itp-mode [{None,comments,all}]
-                        Use only interactions written into itp already. Will use only commented interactions by
-                        default, or all interactions if 'all' is specified. (default: None)
+  -interactions {guess,comments,all}
+                        Interactions (angles and dihedrals) to fit. Will use only commented interactions in itp by default, or all interactions if 'all' is specified. Will guess interactions from the bonds if 'guess'
+                        is specified. (default: comments)
   -dist-matrix          Save text files with time series and distribution data for all pairwise bead distances
                         (default: False)
   -lincs                Estimate the LINCS order required for solving the constraints in the molecule(s) (default:
@@ -50,7 +53,7 @@ Example
 
 .. code-block::
 
-    ff_inter -f mapped.xtc -s mapped.tpr -i molecule.itp -itp-mode comments -dists -dist-matrix -plots -lincs
+    ff_inter -f mapped.xtc -s mapped.tpr -i molecule.itp -interactions comments -dists -dist-matrix -plots -lincs
 
 In the above command, the ``ff_inter`` subprogram takes the mapped/pseudo-atomistic system described by ``mapped.tpr``
 and ``mapped.xtc``, and interrogates the bonded interactions of the molecule described by ``molecule.itp``. On
@@ -69,7 +72,7 @@ derived from fittings to the interaction distributions in the input trajectory.
     By indicating that we want to investigate these interactions in the input topology file, we tell the ``ff_inter``
     subprogram to firstly generate time series data of these sets of beads, and then fit to time-averaged distributions,
 
-By using the `comments` mode of the ``-itp-mode`` flag, only the interactions which have been specified by the
+By using the `comments` mode of the ``-interactions`` flag, only the interactions which have been specified by the
 comments in the given itp file will be investigated and modified. More details and further options for this flag are
 given below.
 
@@ -91,8 +94,11 @@ Denoting interactions
 
 Interactions can be computed from one or multiple itp files. The molecule name
 is simply matched to those found in the tpr and trajectory file and then the
-interactions are computed for all commented interactions. For example, from the
-following entry the first two bonds are put in a group and computed together and
+interactions are computed. Using the ``-interactions`` flag, users can specify which interactions to compute. 
+By default or when using the ``-interactions comments`` flag, only interactions with a comment at the end of the line are computed.
+This allows users to specify which interactions to compute and to group together repeated interactions by using the same comment.
+
+For example, from the following entry the first two bonds are put in a group and computed together and
 the last bond is skipped.
 
 .. code-block:: none
@@ -100,15 +106,21 @@ the last bond is skipped.
     [ bonds ]
     1 2 1 2000 ; group1
     2 3 1 2000 ; group1
+    4 5 1 1500 ; group2
     4 5 1 1000
 
+
+With the ``-interactions all`` flag, all interactions in the input itp file are computed and modified in the output itp file,
+regardless of whether they have comments or not. 
+With the ``-interactions guess`` flag, interactions are guessed from the bonds in the input itp file. 
+This may be useful for parameterising a single molecule with a minimal itp file describing only atoms and bonds, as described below.
 
 Minimal itp files
 -----------------
 
 ``ff_inter`` can generate all interactions implicitly from minimal itp files describing only
-atoms and bonds. This may be useful for parameterising a single molecule. In this case, the
-input itp file can look like:
+atoms and bonds, with the ``-interactions guess`` flag. This may be useful for parameterising a single molecule.
+ In this case, the input itp file can look like:
 
 .. code-block:: none
 
@@ -245,6 +257,60 @@ Constraints
 If the force constant of a bond is very high, it is usually better to convert it to
 a `constraint <https://manual.gromacs.org/documentation/current/reference-manual/algorithms/constraint-algorithms.html>`_.
 ``ff_inter`` sets this value to be 10,000 kJ/mol/nm^2 by default, but this can be changed using
-the ``-constraints`` argument. The ``-lincs`` argument can also be used to estimate the LINCS order for solving the
-constraints during the simulation.
+the ``-constraints`` argument.
+
+Constraint coupling
+-------------------
+
+GROMACS solves constraints with `LINCS <https://manual.gromacs.org/documentation/current/reference-manual/algorithms/constraint-algorithms.html#lincs>`_,
+which approximates the inverse of the constraint coupling matrix :math:`A` by a series expansion.
+How quickly this series converges is set by the largest absolute eigenvalue :math:`\lambda_{max}` of :math:`A`.
+Networks of coupled constraints, in particular fused triangles and rings, can lead to a large
+:math:`\lambda_{max}` and inaccurate or unstable constraints (see Fabian *et al.*, *J. Chem. Theory Comput.* 2023,
+`10.1021/acs.jctc.2c01032 <https://doi.org/10.1021/acs.jctc.2c01032>`_).
+
+After all files have been written, ``ff_inter`` therefore analyses the constraints of every molecule.
+Two constraints :math:`a{-}c` and :math:`c{-}b` that share an atom :math:`c` are coupled by
+
+.. math::
+
+ A_{ij} = -\frac{1}{m_c} S_i S_j \cos\theta_{acb}, \qquad S_i = \left(\frac{1}{m_a} + \frac{1}{m_c}\right)^{-1/2}
+
+so only the masses and the angles :math:`\theta_{acb}` between coupled constraints are needed. The masses are
+taken from the itp (falling back to the masses in the trajectory topology for atoms without a mass). The angles
+are taken from the topology where possible, in this order:
+
+1. **constraint triangle**: if :math:`a{-}b` is constrained as well, the angle follows exactly from the three
+   constraint lengths;
+2. **angle term**: the equilibrium angle :math:`\theta_0` of an angle :math:`a{-}c{-}b`;
+3. **closing bond**: the equilibrium length of a bond :math:`a{-}b`, together with the two constraint lengths.
+
+Angles that are not defined by the topology are averaged over all frames and all copies of the molecule in the
+trajectory, taking periodic boundary conditions into account. If the molecule is not present in the trajectory,
+such angles are assumed to be collinear (:math:`|\cos\theta| = 1`), which usually overestimates the coupling.
+The report lists how many angles came from each source, and which ones were taken from the trajectory or assumed.
+
+A report is always printed when :math:`\lambda_{max} \geq 0.8`. With the ``-lincs`` argument it is printed for
+every molecule with constraints, together with an estimate of the required ``lincs-order``:
+
+.. code-block:: text
+
+    [ Constraint Coupling Report for GSH ]
+    Largest eigenvalue: 0.48
+    Estimated LINCS order: 6
+    Angles between coupled constraints: 5 from angle term
+
+The estimated order is the smallest order :math:`n` for which :math:`\lambda_{max}^n \leq 0.4^4`, i.e. that reaches
+the accuracy of the GROMACS default (``lincs-order = 4``) for a typical eigenvalue of 0.4. This estimate is
+conservative: GROMACS internally doubles the expansion order for constraints in coupled triangles, and
+``lincs-iter`` corrects part of the remaining error, so the order needed in practice can be lower.
+
+If :math:`\lambda_{max} \geq 1`, the LINCS expansion does not converge for any order and the constraints will not be
+satisfied accurately. In this case a warning is printed and the bonded network should be changed, for example by
+replacing some constraints with stiff bonds or by removing redundant constraints.
+
+.. note::
+
+   The analysis uses equilibrium values from the topology. For soft angle terms the actual angle, and with it the
+   coupling, fluctuates during a simulation, as GROMACS recomputes :math:`A` at every step.
 
