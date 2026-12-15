@@ -75,7 +75,10 @@ def main():
                         dest="plot_data", help="Save a pickle file containing the input data for the plots (implies -plots)")
     parser.add_argument('-constraints', dest='constraint_convert', default=10000, type=int,
                         help="Force constant above which to convert bonds to constraints")
-    parser.add_argument('-temperature', dest='temperature', type=int, default=310,
+    parser.add_argument('-max-angle-fc', dest='max_angle_fc', default=600, type=float,
+                        help="Maximum force constant (kJ/mol/rad^2) for angles; larger fitted values are capped. "
+                             "Fitted values above 250 (or above the cap, if lower) raise a warning")
+    parser.add_argument('-temperature', dest='temperature', type=float, default=310,
                         help='Temperature to use in Boltzmann inversion')
     parser.add_argument('-precision', dest='precision', default=3, type=int,
                         help='Precision of variables written to itp')
@@ -114,7 +117,8 @@ def main():
                                    max_dihedrals=args.max_dihedral,
                                    temperature=args.temperature,
                                    precision=args.precision,
-                                   dihedral_scaling=args.dihedral_scaling)
+                                   dihedral_scaling=args.dihedral_scaling,
+                                   max_angle_fc=args.max_angle_fc)
         
         interaction_mapper = ITPInteractionMapper(u, ff.blocks.values(), ff.blocks.keys())
         # loop over molecules
@@ -184,11 +188,14 @@ def main():
                         )
                         pbar.set_postfix_str(molname)
                         pbar.update(1)
-        # constraint coupling analysis
-        for molname, block in ff.blocks.items():
-            report_constraint_coupling(u, block, args.estimate_lincs)
     # write out using DeferredFileWriter to back up any existing files of the same names
     DeferredFileWriter().write()
+
+    # constraint coupling analysis; purely diagnostic, so it runs after all
+    # output is on disk and an error here cannot lose the fitted itps
+    if args.itp_files:
+        for molname, block in ff.blocks.items():
+            report_constraint_coupling(u, block, args.estimate_lincs)
 
 if __name__ == "__main__":
     main()
