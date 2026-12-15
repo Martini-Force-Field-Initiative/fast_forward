@@ -104,8 +104,8 @@ class InteractionFitter:
     interactions_dict: defaultdict  # <-- Add this line
 
     def __init__(self, precision, temperature, constraint_converter,
-                 max_dihedrals, dihedral_scaling, use_aic_penalty=True,
-                 max_angle_fc=600):
+                 max_dihedrals, dihedral_scaling, max_angle_fc=600,
+                 force_proper_dihedrals=False):
         '''
 
         Parameters
@@ -118,12 +118,13 @@ class InteractionFitter:
             threshold above which to convert bonds to constraints
         max_dihedrals: int
             maximum number of dihedrals to fit proper dihedrals with
-        use_aic_penalty: bool
-            use Akaike Information Criterion (AIC) statistic to decide if an
-            additional term in the dihedral fitting is benefitial. This option
-            minimizes the number of terms used to fit an dihedral (default: True)
         max_angle_fc: float
             maximum force constant (kJ/mol/rad^2) written for angles; larger fitted values are capped
+        force_proper_dihedrals: bool
+            always fit dihedrals as stacked proper dihedrals, skipping the
+            comparison against an improper (Gaussian) fit. Improper dihedrals
+            are then never written. The number of proper terms is still chosen
+            by the Akaike Information Criterion (AIC). (default: False)
         '''
         self.__dihedrals = None
         self.precision = precision
@@ -132,8 +133,8 @@ class InteractionFitter:
         self.constraint_converter = constraint_converter
         self.max_dihedrals = max_dihedrals
         self.dihedral_scaling = dihedral_scaling
-        self.use_aic_penalty = use_aic_penalty
         self.max_angle_fc = max_angle_fc
+        self.force_proper_dihedrals = force_proper_dihedrals
         # this will store the interactions
         self.interactions_dict = defaultdict(list)
         self.fit_parameters = defaultdict(dict)
@@ -317,15 +318,17 @@ class InteractionFitter:
 
         num_terms = len(best_params) // 3  # Each term has k, n, and x0
 
-        # If AIC penalty is disabled, always use proper dihedrals with all fitted terms
-        condition0 = True
-        if self.use_aic_penalty:
-            condition0 = best_aic < gaussian_result.aic
+        # condition0: the proper fit beats the improper (Gaussian) fit by AIC.
+        # With force_proper_dihedrals the comparison is skipped and the proper
+        # fit (with its AIC-selected number of terms) is always used.
+        condition0 = self.force_proper_dihedrals or best_aic < gaussian_result.aic
         condition1 = np.isclose(gaussian_result.params['sigma'].value, gaussian_result.params['sigma'].max)
 
         # compare the aic values to determine which type of dihedral we have
         # also make sure we don't have a very wide gaussian, where a single periodic function will suffice
         if condition0 or condition1:
+            # single-cosine fallback for very broad distributions; unreachable
+            # with force_proper_dihedrals, since condition0 is then always True
             if not condition0 and condition1:
                 num_terms = 2
                 best_params = single_params
