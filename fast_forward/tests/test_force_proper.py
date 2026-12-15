@@ -51,6 +51,22 @@ def test_multimodal_distribution_unaffected():
     assert _fit(data) == _fit(data, force_proper_dihedrals=True)
 
 
+@pytest.mark.parametrize("force, expected_calls", [(False, 1), (True, 0)])
+def test_gaussian_fit_skipped_when_forced(monkeypatch, force, expected_calls):
+    import fast_forward.interaction_fit as itf
+
+    calls = []
+    original = itf._gaussian_fitter
+
+    def _counting(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(itf, "_gaussian_fitter", _counting)
+    _fit(_distribution(60, 10), force_proper_dihedrals=force)
+    assert len(calls) == expected_calls
+
+
 class _FitterCreated(Exception):
     pass
 

@@ -264,28 +264,29 @@ class InteractionFitter:
         x = np.linspace(-np.pi, np.pi, 360)
         y = data.T[1]
 
-        # take care of periodic effects for improper dihedrals: lay out three
-        # periods of the data on their own bin centers and fit within one
-        # period around the peak, so a peak at the +-180 wrap stays whole.
-        # The peak is the circular mean, which noisy, sparse data doesn't
-        # throw off the way the highest bin can.
-        x_bins = np.radians(data.T[0])
-        peak = np.arctan2(np.sum(y * np.sin(x_bins)), np.sum(y * np.cos(x_bins)))
-        x_gauss = np.concatenate([x_bins - 2*np.pi, x_bins, x_bins + 2*np.pi])
-        y_gauss = np.tile(y, 3)
-        window = np.abs(x_gauss - peak) <= np.pi
+        gaussian_result = None
+        if not self.force_proper_dihedrals:
+            # take care of periodic effects for improper dihedrals: lay out three
+            # periods of the data on their own bin centers and fit within one
+            # period around the peak, so a peak at the +-180 wrap stays whole.
+            # The peak is the circular mean, which noisy, sparse data doesn't
+            # throw off the way the highest bin can.
+            x_bins = np.radians(data.T[0])
+            peak = np.arctan2(np.sum(y * np.sin(x_bins)), np.sum(y * np.cos(x_bins)))
+            x_gauss = np.concatenate([x_bins - 2*np.pi, x_bins, x_bins + 2*np.pi])
+            y_gauss = np.tile(y, 3)
+            window = np.abs(x_gauss - peak) <= np.pi
 
-        # first try fitting a gaussian to the data in case we have an improper dihedral
-        gaussian_result = _gaussian_fitter(x_gauss[window],
-                                           y_gauss[window],
-                                           initial_center=dict(value=peak,
-                                                               min=peak - np.pi/2,
-                                                               max=peak + np.pi/2),
-                                           initial_sigma=dict(value=0.5,
-                                                              min=0,
-                                                              max=np.pi/3),
-                                           initial_amplitude=dict(value=y.max())
-                                           )
+            gaussian_result = _gaussian_fitter(x_gauss[window],
+                                               y_gauss[window],
+                                               initial_center=dict(value=peak,
+                                                                   min=peak - np.pi/2,
+                                                                   max=peak + np.pi/2),
+                                               initial_sigma=dict(value=0.5,
+                                                                  min=0,
+                                                                  max=np.pi/3),
+                                               initial_amplitude=dict(value=y.max())
+                                               )
 
         # now do fitting for proper dihedrals
         # Iterate over different numbers of terms to find the optimal one
@@ -318,17 +319,22 @@ class InteractionFitter:
 
         num_terms = len(best_params) // 3  # Each term has k, n, and x0
 
-        # condition0: the proper fit beats the improper (Gaussian) fit by AIC.
-        # With force_proper_dihedrals the comparison is skipped and the proper
-        # fit (with its AIC-selected number of terms) is always used.
-        condition0 = self.force_proper_dihedrals or best_aic < gaussian_result.aic
-        condition1 = np.isclose(gaussian_result.params['sigma'].value, gaussian_result.params['sigma'].max)
+        if self.force_proper_dihedrals:
+            # no improper fit was done: always use the proper fit with its
+            # AIC-selected number of terms
+            condition0, condition1 = True, False
+        else:
+            # condition0: the proper fit beats the improper (Gaussian) fit by AIC
+            # condition1: the Gaussian is as wide as allowed
+            condition0 = best_aic < gaussian_result.aic
+            condition1 = np.isclose(gaussian_result.params['sigma'].value,
+                                    gaussian_result.params['sigma'].max)
 
         # compare the aic values to determine which type of dihedral we have
         # also make sure we don't have a very wide gaussian, where a single periodic function will suffice
         if condition0 or condition1:
-            # single-cosine fallback for very broad distributions; unreachable
-            # with force_proper_dihedrals, since condition0 is then always True
+            # single-cosine fallback for very broad distributions; never taken
+            # with force_proper_dihedrals, where condition0 is always True
             if not condition0 and condition1:
                 num_terms = 2
                 best_params = single_params
