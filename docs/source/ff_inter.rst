@@ -225,17 +225,23 @@ Quartic angles
 
 A single harmonic potential can't reproduce a bimodal or strongly skewed angle
 distribution. For each angle, ``ff_inter`` therefore also fits the `quartic angle potential
-<https://manual.gromacs.org/2024.4/reference-manual/functions/bonded-interactions.html#quartic-angle-potential>`_
-(GROMACS angle type 6) by Boltzmann inversion,
-:math:`V(\theta) = -k_BT \ln\left(P(\theta)/\sin\theta\right)`:
+<https://manual.gromacs.org/current/reference-manual/functions/bonded-interactions.html#quartic-angle-potential>`_
+(GROMACS angle type 6):
 
 .. math::
 
  V(\theta) = \sum_{n=0}^{4} C_n (\theta - \theta_0)^n
 
-:math:`\theta_0` is written in degrees, and :math:`C_n` in kJ/mol/rad\ :sup:`n`. The quartic
-potential is written only if its Akaike information criterion is lower than that of the
-harmonic fit by more than 10, so near-Gaussian angles stay harmonic. If the quartic fit is
+:math:`\theta_0` is written in degrees, and :math:`C_n` in kJ/mol/rad\ :sup:`n`. Like the
+harmonic fit, the quartic fit uses lmfit, in two steps. First, the distribution is
+Boltzmann-inverted, :math:`V(\theta) = -k_BT \ln\left(P(\theta)/\sin\theta\right)`, and the
+polynomial is fitted to :math:`V` over the well-sampled bins. :math:`\theta_0` is the mean angle.
+Second, :math:`C_1` to :math:`C_4` are refined by fitting
+:math:`\sin\theta \, e^{-V(\theta)/k_BT}` to the distribution itself, with :math:`C_4 \ge 0`.
+:math:`C_0` is then chosen so that the minimum of the potential is 0. Because the harmonic
+and quartic fits are made to the same data, their Akaike information criteria (AIC) can be
+compared. The quartic potential is written only if its AIC is lower than that of the
+harmonic fit by more than 30, so near-Gaussian angles stay harmonic. If the quartic fit is
 unusable (:math:`C_4 \le 0`, which makes the potential unbounded, or the minimum lies outside the
 sampled range), ``ff_inter`` prints a warning and keeps the harmonic fit.
 

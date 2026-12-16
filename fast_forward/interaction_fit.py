@@ -211,8 +211,6 @@ class InteractionFitter:
             'auto' to write an angle as quartic (type 6) when that fits its distribution
             clearly better than a harmonic potential, 'never' to keep only type 1/10
         '''
-        if angle_quartic not in ('auto', 'never'):
-            raise ValueError(f"angle_quartic must be 'auto' or 'never', not {angle_quartic!r}")
         self.__dihedrals = None
         self.precision = precision
         self.temperature = temperature
