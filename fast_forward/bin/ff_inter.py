@@ -84,7 +84,7 @@ def main():
                         help="'auto' writes an angle as quartic (type 6) when that fits its distribution clearly "
                              "better than a harmonic potential, e.g. for bimodal angles; angles in a dihedral stay "
                              "type 10. 'never' writes only type 1/10")
-    parser.add_argument('-temperature', dest='temperature', type=int, default=310,
+    parser.add_argument('-temperature', dest='temperature', type=float, default=310,
                         help='Temperature to use in Boltzmann inversion')
     parser.add_argument('-precision', dest='precision', default=3, type=int,
                         help='Precision of variables written to itp')
@@ -192,11 +192,14 @@ def main():
                         )
                         pbar.set_postfix_str(molname)
                         pbar.update(1)
-        # constraint coupling analysis
-        for molname, block in ff.blocks.items():
-            report_constraint_coupling(u, block, args.estimate_lincs)
     # write out using DeferredFileWriter to back up any existing files of the same names
     DeferredFileWriter().write()
+
+    # constraint coupling analysis; purely diagnostic, so it runs after all
+    # output is on disk and an error here cannot lose the fitted itps
+    if args.itp_files:
+        for molname, block in ff.blocks.items():
+            report_constraint_coupling(u, block, args.estimate_lincs)
 
 if __name__ == "__main__":
     main()
