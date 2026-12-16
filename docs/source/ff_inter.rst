@@ -241,9 +241,10 @@ Second, :math:`C_1` to :math:`C_4` are refined by fitting
 :math:`C_0` is then chosen so that the minimum of the potential is 0. Because the harmonic
 and quartic fits are made to the same data, their Akaike information criteria (AIC) can be
 compared. The quartic potential is written only if its AIC is lower than that of the
-harmonic fit by more than 30, so near-Gaussian angles stay harmonic. If the quartic fit is
-unusable (:math:`C_4 \le 0`, which makes the potential unbounded, or the minimum lies outside the
-sampled range), ``ff_inter`` prints a warning and keeps the harmonic fit.
+harmonic fit by more than 30, so near-Gaussian angles stay harmonic. If the quartic potential
+would be chosen but is unusable (the fit did not converge, :math:`C_4` is 0, which makes the
+potential unbounded, or the minimum lies outside the sampled range), ``ff_inter`` prints a warning
+and keeps the harmonic fit. It does the same if too few bins are sampled to fit a quartic.
 
 ``-max-angle-fc`` also applies to quartic angles. Their force constant is taken as the curvature
 :math:`V''(\theta)` at the stiffest minimum, which is the :math:`k` of the harmonic potential that

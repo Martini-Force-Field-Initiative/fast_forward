@@ -4,8 +4,7 @@ functions for fitting interaction distributions
 '''
 
 import numpy as np
-from lmfit.models import GaussianModel
-from lmfit import Parameters
+from lmfit.models import GaussianModel, PolynomialModel
 from MDAnalysis.units import constants
 import lmfit
 from collections import defaultdict
@@ -14,17 +13,14 @@ from vermouth.molecule import Interaction
 # fitted angle force constants (kJ/mol/rad^2) above this (or above the cap, if lower) raise a warning
 ANGLE_FC_WARNING = 250
 # a quartic (type 6) angle replaces the harmonic one only if its AIC is lower by more than this
-QUARTIC_AIC_MARGIN = 10
+QUARTIC_AIC_MARGIN = 30
 # bins below this fraction of the peak are too poorly sampled to Boltzmann-invert
 QUARTIC_MIN_REL_PROB = 1e-3
 QUARTIC_MIN_BINS = 10
-
-
-def _aic(y, model, n_params):
-    """Akaike information criterion of a least-squares fit."""
-    n = len(y)
-    rss = max(np.sum((y - model) ** 2), np.finfo(float).tiny)
-    return n * np.log(rss / n) + 2 * n_params
+# smallest starting value of C4: the fit stalls when it starts too close to the bound at 0
+QUARTIC_MIN_C4_START = 10
+# near-Gaussian angles don't constrain the quartic parameters, so limit the function evaluations
+QUARTIC_MAX_NFEV = 1000
 
 
 def _quartic_angle_potential(x_deg, theta0, coeffs):
@@ -33,11 +29,18 @@ def _quartic_angle_potential(x_deg, theta0, coeffs):
     return sum(c * d ** n for n, c in enumerate(coeffs))
 
 
-def _quartic_angle_distribution(x_deg, theta0, coeffs, kT, norm):
+def _quartic_angle_distribution(x, theta0, c0, c1, c2, c3, c4, kT, norm):
     """Angle distribution sin(theta) exp(-V/kT) of a type 6 potential, scaled to sum to norm."""
-    v = _quartic_angle_potential(x_deg, theta0, coeffs)
-    p = np.sin(np.deg2rad(x_deg)) * np.exp(-(v - v.min()) / kT)
+    v = _quartic_angle_potential(x, theta0, [c0, c1, c2, c3, c4])
+    p = np.sin(np.deg2rad(x)) * np.exp(-(v - v.min()) / kT)
     return p * norm / p.sum()
+
+
+def _quartic_stationary_points(coeffs):
+    """Real stationary points of a type 6 potential, as theta - theta0 in rad."""
+    c = np.asarray(coeffs, dtype=float)
+    roots = np.roots([4 * c[4], 3 * c[3], 2 * c[2], c[1]])
+    return roots[np.isclose(roots.imag, 0)].real
 
 
 def _quartic_angle_stiffness(coeffs):
@@ -46,17 +49,22 @@ def _quartic_angle_stiffness(coeffs):
     local minimum: the force constant of the harmonic potential that matches it there.
     """
     c = np.asarray(coeffs, dtype=float)
-    stationary = np.roots([4 * c[4], 3 * c[3], 2 * c[2], c[1]])
-    stationary = stationary[np.isclose(stationary.imag, 0)].real
+    stationary = _quartic_stationary_points(c)
     curvature = 2 * c[2] + 6 * c[3] * stationary + 12 * c[4] * stationary ** 2
     minima = curvature[curvature > 0]
     return minima.max() if len(minima) else 0.0
 
 
+def _sampled_bins(x, y):
+    """Mask of the angle bins that are sampled well enough to Boltzmann-invert."""
+    return (y > QUARTIC_MIN_REL_PROB * y.max()) & (x > 0) & (x < 180)
+
+
 def _quartic_angle_fitter(x, y, kT, precision):
     """
-    Fit a GROMACS quartic angle (type 6) potential to an angle distribution
-    by Boltzmann inversion, V = -kT ln(P / sin(theta)).
+    Fit the distribution of a GROMACS quartic angle (type 6) potential to an
+    angle distribution. Starting values come from a polynomial fit to the
+    Boltzmann-inverted distribution, V = -kT ln(P / sin(theta)).
 
     Parameters
     ----------
@@ -67,42 +75,79 @@ def _quartic_angle_fitter(x, y, kT, precision):
     kT: float
         thermal energy in kJ/mol
     precision: int
+        number of decimals to round theta0 to
+
+    Returns
+    -------
+    quartic_result: lmfit.model.ModelResult
+        lmfit fit result, or None if there are fewer than QUARTIC_MIN_BINS sampled bins
+    """
+    mask = _sampled_bins(x, y)
+    if mask.sum() < QUARTIC_MIN_BINS:
+        return None
+    xm, ym = x[mask], y[mask]
+    theta0 = np.round(np.average(xm, weights=ym), precision)
+
+    polynomial = PolynomialModel(degree=4)
+    start = polynomial.fit(-kT * np.log(ym / np.sin(np.deg2rad(xm))),
+                           polynomial.make_params(c0=0, c1=0, c2=0, c3=0, c4=0),
+                           x=np.deg2rad(xm - theta0),
+                           weights=np.sqrt(ym)).best_values
+
+    quartic = lmfit.Model(_quartic_angle_distribution)
+    # theta0 is fixed because shifting it is equivalent to changing c1-c4,
+    # and c0 because it cancels in the normalisation
+    params = quartic.make_params(theta0=dict(value=theta0, vary=False),
+                                 c0=dict(value=0, vary=False),
+                                 c1=start['c1'],
+                                 c2=start['c2'],
+                                 c3=start['c3'],
+                                 c4=dict(value=max(start['c4'], QUARTIC_MIN_C4_START), min=0),
+                                 kT=dict(value=kT, vary=False),
+                                 norm=dict(value=y.sum(), vary=False))
+    return quartic.fit(y, params, x=x, max_nfev=QUARTIC_MAX_NFEV)
+
+
+def _quartic_angle_parameters(result, x_range, precision):
+    """
+    Get the GROMACS type 6 parameters from a quartic angle fit
+
+    Parameters
+    ----------
+    result: lmfit.model.ModelResult
+        result of _quartic_angle_fitter
+    x_range: tuple
+        lowest and highest sampled angle in degrees
+    precision: int
         number of decimals to round the parameters to
 
     Returns
     -------
-    (theta0, coeffs, fitted) or (None, reason, None)
-        theta0 in degrees, coeffs C0..C4 in kJ/mol/rad^n, fitted the model
-        distribution on x. On failure, reason says why the fit was rejected.
+    theta0, coeffs
+        theta0 in degrees, coeffs C0..C4 in kJ/mol/rad^n, with C0 chosen so
+        that the minimum of the potential is 0
+
+    Raises
+    ------
+    ValueError
+        if the fitted potential is unusable
     """
-    mask = (y > QUARTIC_MIN_REL_PROB * y.max()) & (x > 0) & (x < 180)
-    if mask.sum() < QUARTIC_MIN_BINS:
-        return None, f"fewer than {QUARTIC_MIN_BINS} sampled bins", None
-    xm, ym = x[mask], y[mask]
+    if not result.success:
+        raise ValueError("the fit did not converge")
 
-    theta0 = np.round(np.average(xm, weights=ym), precision)
-    d = np.deg2rad(xm - theta0)
-    v = -kT * np.log(ym / np.sin(np.deg2rad(xm)))
-    weights = np.sqrt(ym)
-    design = np.vander(d, 5, increasing=True)
-    coeffs, *_ = np.linalg.lstsq(design * weights[:, None], v * weights, rcond=None)
+    theta0 = result.best_values['theta0']
+    coeffs = np.array([result.best_values[f'c{n}'] for n in range(5)])
+    if np.round(coeffs[4], precision) <= 0:
+        raise ValueError("C4 is 0, the potential would be unbounded")
 
-    if coeffs[4] <= 0:
-        return None, "C4 <= 0, the potential would be unbounded", None
+    stationary = theta0 + np.rad2deg(_quartic_stationary_points(coeffs))
+    v_stationary = _quartic_angle_potential(stationary, theta0, coeffs)
+    theta_min = stationary[np.argmin(v_stationary)]
+    if not x_range[0] <= theta_min <= x_range[1]:
+        raise ValueError(f"potential minimum at {theta_min:.1f} deg lies outside the sampled range")
 
-    # global minimum among the stationary points of the quartic
-    stationary = np.roots([4 * coeffs[4], 3 * coeffs[3], 2 * coeffs[2], coeffs[1]])
-    stationary = stationary[np.isclose(stationary.imag, 0)].real
-    v_stat = sum(c * stationary ** n for n, c in enumerate(coeffs))
-    d_min = stationary[np.argmin(v_stat)]
-    theta_min = theta0 + np.rad2deg(d_min)
-    if not xm.min() <= theta_min <= xm.max():
-        return None, f"potential minimum at {theta_min:.1f} deg lies outside the sampled range", None
-
-    coeffs[0] -= v_stat.min()
-    coeffs = np.round(coeffs, precision)
-    fitted = _quartic_angle_distribution(x, theta0, coeffs, kT, y.sum())
-    return theta0, coeffs, fitted
+    coeffs[0] -= v_stationary.min()
+    return theta0, np.round(coeffs, precision)
 
 
 def _is_part_of_dihedral(angle_atoms, dihedrals):
@@ -163,17 +208,6 @@ def _gaussian_fitter(x, y, initial_center, initial_sigma, initial_amplitude):
 
     return gaussian_result
 
-def _gaussian_generator(x, params):
-    """
-    Generate a gaussian function from fitted parameters
-    """
-    mod = GaussianModel(x=x)
-    pars = Parameters()
-    pars.add("center", params['center'].value)
-    pars.add("sigma", params['sigma'].value)
-    pars.add("amplitude", params['amplitude'].value)
-    fitted_distribution = mod.eval(pars, x=x)
-    return fitted_distribution
 def _periodic_gaussian_generator(x, c, s, a):
     """
     Generate a gaussian function from fitted parameters across x with periodicity
@@ -184,6 +218,7 @@ def _periodic_gaussian_generator(x, c, s, a):
     for k in range(-terms, terms+1):
         y += np.exp(-0.5 * ((x - c + k * period) / s)**2)
     return y * a
+
 class InteractionFitter:
     """
     Class to fit interactions
@@ -256,8 +291,7 @@ class InteractionFitter:
 
         self.plot_parameters['bonds'][group_name] = {'x': x,
                                                      'Distribution': y,
-                                                     'Fitted': _gaussian_generator(x,
-                                                                                   gaussian_fit.params)}
+                                                     'Fitted': gaussian_fit.best_fit}
 
     def _angles_fitter(self, data, group_name):
         """
@@ -296,10 +330,10 @@ class InteractionFitter:
         sigma = np.round((self.kb * self.temperature) / var, self.precision)
 
         self.fit_parameters['angles'][group_name] = [center, sigma]
-        fitted = _gaussian_generator(x, gaussian_fit.params)
+        fitted = gaussian_fit.best_fit
 
         if self.angle_quartic == 'auto':
-            fitted = self._quartic_angle_choice(x, y, fitted, group_name)
+            fitted = self._quartic_angle_choice(x, y, gaussian_fit, group_name)
 
         self.plot_parameters['angles'][group_name] = {'x': x,
                                                      'Distribution': y,
@@ -317,28 +351,38 @@ class InteractionFitter:
         print((f"WARNING: Angle {group_name} has {what} {fitted_fc:.0f} kJ/mol/rad^2, "
                f"above {warn_threshold:g} kJ/mol/rad^2. Such stiff angles may cause instabilities.{capped}"))
 
-    def _quartic_angle_choice(self, x, y, gaussian_fitted, group_name):
+    def _quartic_angle_choice(self, x, y, gaussian_fit, group_name):
         """
         Fit a quartic (type 6) potential to an angle distribution and keep it
         in fit_parameters['angles_quartic'] if it beats the harmonic fit by
-        more than QUARTIC_AIC_MARGIN in AIC.
+        more than QUARTIC_AIC_MARGIN in AIC. Both are fitted to the same data,
+        so their AICs are comparable.
 
         Returns the distribution of the chosen model, for plotting.
         """
         kT = self.kb * self.temperature
-        theta0, coeffs, quartic_fitted = _quartic_angle_fitter(x, y, kT, self.precision)
-        if theta0 is None:
-            print(f"WARNING: quartic fit failed for angle {group_name} ({coeffs}); using harmonic.")
-            return gaussian_fitted
+        failed = f"WARNING: quartic fit failed for angle {group_name} ({{}}); using harmonic."
 
-        aic_gauss = _aic(y, gaussian_fitted, 3)
-        aic_quartic = _aic(y, quartic_fitted, 5)
-        if aic_quartic < aic_gauss - QUARTIC_AIC_MARGIN:
-            self.fit_parameters['angles_quartic'][group_name] = [theta0, *coeffs]
-            # kept in case the angle turns out to be part of a dihedral and stays harmonic
-            self._harmonic_angle_curves[group_name] = gaussian_fitted
-            return quartic_fitted
-        return gaussian_fitted
+        quartic_fit = _quartic_angle_fitter(x, y, kT, self.precision)
+        if quartic_fit is None:
+            print(failed.format(f"fewer than {QUARTIC_MIN_BINS} sampled bins"))
+            return gaussian_fit.best_fit
+        if quartic_fit.aic >= gaussian_fit.aic - QUARTIC_AIC_MARGIN:
+            return gaussian_fit.best_fit
+
+        sampled = x[_sampled_bins(x, y)]
+        try:
+            theta0, coeffs = _quartic_angle_parameters(quartic_fit, (sampled.min(), sampled.max()),
+                                                       self.precision)
+        except ValueError as error:
+            print(failed.format(error))
+            return gaussian_fit.best_fit
+
+        self.fit_parameters['angles_quartic'][group_name] = [theta0, *coeffs]
+        # kept in case the angle turns out to be part of a dihedral and stays harmonic
+        self._harmonic_angle_curves[group_name] = gaussian_fit.best_fit
+        # the curve of the rounded parameters, as they are written
+        return _quartic_angle_distribution(x, theta0, *coeffs, kT, y.sum())
 
     # Fitting function for proper dihedrals
     def _proper_dihedral_model_function(self, params, x):

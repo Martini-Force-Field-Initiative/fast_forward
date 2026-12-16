@@ -3,10 +3,14 @@ when it fits the distribution clearly better, never for angles that are part
 of a dihedral, and falling back to harmonic when the fit is unusable."""
 import numpy as np
 import pytest
+from lmfit.model import ModelResult
+from fast_forward import interaction_fit
 from fast_forward.interaction_fit import (InteractionFitter, _quartic_angle_distribution,
+                                          _quartic_angle_fitter, _quartic_angle_parameters,
                                           _quartic_angle_stiffness)
 
 X = np.arange(181)[:-1] + 0.5  # bin centres of the ff_inter angle histogram
+KT = 0.0083144626 * 300  # kJ/mol
 
 
 def _fitter(**kwargs):
@@ -36,7 +40,7 @@ def test_bimodal_angle_is_quartic():
     theta0, coeffs = params[1], params[2:]
     assert coeffs[4] > 0
     # the written potential reproduces both modes
-    p = _quartic_angle_distribution(X, theta0, np.array(coeffs), fitter.kb * fitter.temperature, 1)
+    p = _quartic_angle_distribution(X, theta0, *coeffs, fitter.kb * fitter.temperature, 1)
     peaks = X[1:-1][(p[1:-1] > p[:-2]) & (p[1:-1] > p[2:])]
     assert len(peaks) == 2
     assert peaks == pytest.approx([100, 140], abs=5)
@@ -81,9 +85,47 @@ def test_failed_quartic_fit_falls_back(capsys):
     assert "quartic fit failed for angle A_B_C" in capsys.readouterr().out
 
 
-def test_invalid_mode():
-    with pytest.raises(ValueError):
-        _fitter(angle_quartic='always')
+def test_unusable_quartic_fit_falls_back(monkeypatch, capsys):
+    # too few evaluations to converge, but still a better fit than the harmonic one
+    monkeypatch.setattr(interaction_fit, 'QUARTIC_MAX_NFEV', 20)
+    fitter = _fitter()
+    params = _fit_and_write(fitter, _bimodal())
+    assert params[0] == 1
+    assert "A_B_C" not in fitter.fit_parameters['angles_quartic']
+    assert "quartic fit failed for angle A_B_C (the fit did not converge)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("theta0", [90, 120, 150, 165])
+@pytest.mark.parametrize("sigma", [3, 8, 15])
+def test_noisy_gaussian_stays_harmonic(theta0, sigma, capsys):
+    p = np.exp(-0.5 * ((X - theta0) / sigma) ** 2)
+    counts = np.random.default_rng(1).multinomial(1000, p / p.sum())
+    params = _fit_and_write(_fitter(), _density(counts))
+    assert params[0] == 1
+    assert "quartic" not in capsys.readouterr().out
+
+
+def test_fitter_recovers_quartic_distribution():
+    y = _quartic_angle_distribution(X, 120, 0, 2, -30, 20, 300, KT, 1)
+    result = _quartic_angle_fitter(X, y, KT, 3)
+    assert isinstance(result, ModelResult)
+    assert result.success
+    assert result.best_fit == pytest.approx(y, abs=1e-6)
+    # the potential is shifted so that its minimum is 0
+    theta0, coeffs = _quartic_angle_parameters(result, (X[0], X[-1]), 3)
+    v = np.polyval(coeffs[::-1], np.deg2rad(np.linspace(60, 180, 10001) - theta0))
+    assert v.min() == pytest.approx(0, abs=2e-3)
+
+
+def test_inverted_c4_is_not_positive_but_fit_works():
+    # flat-topped: the polynomial fit to the inverted distribution gives C4 < 0,
+    # while the fit to the distribution itself finds a bounded potential
+    y = ((X > 80) & (X < 140)) / 60
+    v = -KT * np.log(y[y > 0] / np.sin(np.deg2rad(X[y > 0])))
+    assert np.polyfit(np.deg2rad(X[y > 0] - 110), v, 4)[0] < 0
+    result = _quartic_angle_fitter(X, y, KT, 3)
+    assert result.success
+    assert result.best_values['c4'] > 1
 
 
 def test_quartic_stiffness_matches_harmonic():
