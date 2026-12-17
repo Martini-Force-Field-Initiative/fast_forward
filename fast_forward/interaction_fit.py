@@ -133,7 +133,7 @@ def _quartic_angle_parameters(result, x_range, precision):
         if the fitted potential is unusable
     """
     if not result.success:
-        raise ValueError("the fit did not converge")
+        raise ValueError("the quartic fit did not converge")
 
     theta0 = result.best_values['theta0']
     coeffs = np.array([result.best_values[f'c{n}'] for n in range(5)])

@@ -232,19 +232,12 @@ distribution. For each angle, ``ff_inter`` therefore also fits the `quartic angl
 
  V(\theta) = \sum_{n=0}^{4} C_n (\theta - \theta_0)^n
 
-:math:`\theta_0` is written in degrees, and :math:`C_n` in kJ/mol/rad\ :sup:`n`. Like the
-harmonic fit, the quartic fit uses lmfit, in two steps. First, the distribution is
-Boltzmann-inverted, :math:`V(\theta) = -k_BT \ln\left(P(\theta)/\sin\theta\right)`, and the
-polynomial is fitted to :math:`V` over the well-sampled bins. :math:`\theta_0` is the mean angle.
-Second, :math:`C_1` to :math:`C_4` are refined by fitting
-:math:`\sin\theta \, e^{-V(\theta)/k_BT}` to the distribution itself, with :math:`C_4 \ge 0`.
-:math:`C_0` is then chosen so that the minimum of the potential is 0. Because the harmonic
+:math:`\theta_0` is written in degrees, and :math:`C_n` in kJ/mol/rad\ :sup:`n`. Because the harmonic
 and quartic fits are made to the same data, their Akaike information criteria (AIC) can be
 compared. The quartic potential is written only if its AIC is lower than that of the
-harmonic fit by more than 30, so near-Gaussian angles stay harmonic. If the quartic potential
-would be chosen but is unusable (the fit did not converge, :math:`C_4` is 0, which makes the
-potential unbounded, or the minimum lies outside the sampled range), ``ff_inter`` prints a warning
-and keeps the harmonic fit. It does the same if too few bins are sampled to fit a quartic.
+harmonic fit by more than 30, so near-Gaussian angles stay harmonic. If too few bins are
+sampled, or the quartic fit wins but is unusable (not converged, :math:`C_4 = 0`, or minimum
+outside the sampled range), ``ff_inter`` prints a warning and keeps the harmonic fit.
 
 ``-max-angle-fc`` also applies to quartic angles. Their force constant is taken as the curvature
 :math:`V''(\theta)` at the stiffest minimum, which is the :math:`k` of the harmonic potential that

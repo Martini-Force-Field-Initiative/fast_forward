@@ -92,7 +92,7 @@ def test_unusable_quartic_fit_falls_back(monkeypatch, capsys):
     params = _fit_and_write(fitter, _bimodal())
     assert params[0] == 1
     assert "A_B_C" not in fitter.fit_parameters['angles_quartic']
-    assert "quartic fit failed for angle A_B_C (the fit did not converge)" in capsys.readouterr().out
+    assert "quartic fit failed for angle A_B_C (the quartic fit did not converge)" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("theta0", [90, 120, 150, 165])
