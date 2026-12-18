@@ -31,8 +31,15 @@ Options
   -constraints CONSTRAINT_CONVERT
                         Force constant above which to convert bonds to constraints (default: 10000)
   -max-angle-fc MAX_ANGLE_FC
-                        Maximum force constant (kJ/mol/rad^2) for angles; larger fitted values are capped. Fitted
-                        values above 250 (or above the cap, if lower) raise a warning (default: 600)
+                        Maximum force constant (kJ/mol/rad^2) for angles; larger fitted values are capped. For
+                        quartic (type 6) angles this is the curvature at the stiffest minimum, capped by scaling all
+                        coefficients. Fitted values above 250 (or above the cap, if lower) raise a warning
+                        (default: 600)
+  -angle-quartic {auto,never}
+                        'auto' writes an angle as quartic (type 6) when that fits its distribution clearly better than
+                        a harmonic potential, e.g. for bimodal angles; angles in a dihedral stay type 10. 'never'
+                        writes only type 1/10
+                        (default: auto)
   -temperature TEMPERATURE
                         Temperature to use in Boltzmann inversion (default: 310)
   -precision PRECISION  Precision of variables written to itp (default: 3)
@@ -213,6 +220,36 @@ determine the parameters in the output itp file.
         ...
     }
 
+
+
+Quartic angles
+==============
+
+A single harmonic potential can't reproduce a bimodal or strongly skewed angle
+distribution. For each angle, ``ff_inter`` therefore also fits the `quartic angle potential
+<https://manual.gromacs.org/current/reference-manual/functions/bonded-interactions.html#quartic-angle-potential>`_
+(GROMACS angle type 6):
+
+.. math::
+
+ V(\theta) = \sum_{n=0}^{4} C_n (\theta - \theta_0)^n
+
+:math:`\theta_0` is written in degrees, and :math:`C_n` in kJ/mol/rad\ :sup:`n`. Because the harmonic
+and quartic fits are made to the same data, their Akaike information criteria (AIC) can be
+compared. The quartic potential is written only if its AIC is lower than that of the
+harmonic fit by more than 30, so near-Gaussian angles stay harmonic. If too few bins are
+sampled, or the quartic fit wins but is unusable (not converged, :math:`C_4 = 0`, or minimum
+outside the sampled range), ``ff_inter`` prints a warning and keeps the harmonic fit.
+
+``-max-angle-fc`` also applies to quartic angles. Their force constant is taken as the curvature
+:math:`V''(\theta)` at the stiffest minimum, which is the :math:`k` of the harmonic potential that
+matches it there. If it exceeds the cap, all coefficients are scaled down by the same factor.
+This keeps the minima in place and lowers the barrier between them.
+
+Angles that are part of a dihedral are always written as restricted bending (type 10),
+because the quartic potential is finite at 180° and so can't keep the dihedral defined.
+GROMACS computes type 6 angles on the CPU even with ``-bonded gpu``. Use
+``-angle-quartic never`` to write only type 1/10 angles.
 
 
 Dihedral fitting
