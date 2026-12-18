@@ -35,7 +35,8 @@ import MDAnalysis as mda
 from vermouth.data import COMMON_CITATIONS
 from vermouth.citation_parser import citation_formatter, read_bib
 from fast_forward import DATA_PATH
-from fast_forward.interaction_distribution import distribution
+from fast_forward.interaction_distribution import distribution, save_distribution, save_series
+from fast_forward.universe_handler import frame_times
 
 
 # a bead of a molecule: position within the molecule (from 1), name for messages
@@ -337,17 +338,19 @@ class MoleculeSASA:
         Save the time series and distribution of the whole molecule and of every bead
         (``<prefix><mol_name>_<resid>_<bead name>_sasa[_distr].dat``), and the bead table
         ``<prefix><mol_name>_sasa_beads.dat``: one line per bead, dummies included, with
-        its position, name, status (real or dummy) and distribution file.
+        its position, name, status (real or dummy) and distribution file. The time series
+        have the time in the first column and one column per molecule.
         """
         self._require_run("save")
-        np.savetxt(self.file_name("sasa.dat", dir), self.series)
-        np.savetxt(self.file_name("sasa_distr.dat", dir), self.distribution)
+        times = frame_times(self.sasa.ag.universe.trajectory)
+        save_series(self.file_name("sasa.dat", dir), self.series, 'sasa', times, per="molecule")
+        save_distribution(self.file_name("sasa_distr.dat", dir), self.distribution, 'sasa')
         if self.beads is None:
             return
         real_beads = [bead for bead in self.beads if not bead.dummy]
         for bead, series, distr in zip(real_beads, self.bead_series, self.bead_distributions):
-            np.savetxt(self.bead_file_name(bead, "sasa.dat", dir), series)
-            np.savetxt(self.bead_file_name(bead, "sasa_distr.dat", dir), distr)
+            save_series(self.bead_file_name(bead, "sasa.dat", dir), series, 'sasa', times, per="molecule")
+            save_distribution(self.bead_file_name(bead, "sasa_distr.dat", dir), distr, 'sasa')
         with open(self.file_name("sasa_beads.dat", dir), "w") as table:
             table.write(BEAD_TABLE_HEADER + "\n")
             for bead in self.beads:

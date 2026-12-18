@@ -131,8 +131,10 @@ def report_sasa(h_score_dict, score_dict, mean_dict, bead_dict=None):
         buff += f"\t{molname:20s}: {h_score:.2f} ({score:.2f})   {cg_mean:.2f} / {ref_mean:.2f}\n"
         overall_scores.append(score)
 
-    printable = buff.format(mean=np.array(overall_scores).mean(),
-                            sem=np.array(overall_scores).std()/np.sqrt(len(overall_scores)))
+    # no molecule may be scored, only beads
+    overall_scores = np.array(overall_scores) if overall_scores else np.array([np.nan])
+    printable = buff.format(mean=overall_scores.mean(),
+                            sem=overall_scores.std()/np.sqrt(len(overall_scores)))
 
     # SASA of the beads, per molecule
     for molname, beads in (bead_dict or {}).items():

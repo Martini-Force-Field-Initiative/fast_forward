@@ -16,12 +16,12 @@ import numpy as np
 import networkx as nx
 import MDAnalysis as mda
 from MDAnalysis import transformations
+from MDAnalysis.coordinates.memory import MemoryReader
 from MDAnalysis.core.topologyattrs import Moltypes, Molnums
 from pysmiles import PTE
-from pysmiles.smiles_helper import correct_aromatic_rings, increment_bond_orders
 from fast_forward.hydrogen import BUILD_HYDRO, find_helper_atoms
+from fast_forward.interaction_types import ANGSTROM_TO_NM
 from tqdm import tqdm
-import pysmiles
 
 def res_as_mol(universe):
     """
@@ -61,14 +61,50 @@ class ResidueIter():
         for residue in self.residues:
             yield residue
 
+# All tools load their trajectory into memory: the positions of every frame are read
+# directly from the coordinate array (e.g. interaction_distribution), instead of frame by
+# frame. MDAnalysis' in_memory=True (MemoryReader) keeps dt but drops the time of the first
+# frame, so a trajectory starting at 1000 ps would start at 0 ps. The time series files
+# (time column) and the trajectory written by ff_map need the real times, hence these
+# helpers.
+def transfer_to_memory(universe):
+    """
+    Load the trajectory of ``universe`` into memory, keeping the time of its first
+    frame: MDAnalysis' ``in_memory=True`` counts the time from 0 instead.
+    """
+    start = universe.trajectory[0].time # still read from the file, before the transfer
+    # the MemoryReader computes the time of frame i as time_offset + i * dt
+    universe.transfer_to_memory(time_offset=start)
+    return universe
+
+def load_in_memory(*args, **kwargs):
+    """``mda.Universe(*args, **kwargs)`` with its trajectory in memory, see :func:`transfer_to_memory`."""
+    return transfer_to_memory(mda.Universe(*args, **kwargs))
+
+def frame_times(trajectory):
+    """
+    Time (ps) of every frame of ``trajectory``: for an in-memory trajectory computed
+    as MDAnalysis does it (first frame + frame * dt), else read frame by frame.
+    """
+    if isinstance(trajectory, MemoryReader):
+        # same as [ts.time for ts in trajectory], but without iterating: it is called for
+        # every interaction group (every bead pair with -dist-matrix), and iterating would
+        # copy every frame and move the trajectory
+        ts = trajectory.ts
+        start = ts.time - ts.frame * trajectory.dt
+        return start + trajectory.dt * np.arange(trajectory.n_frames)
+    return np.array([ts.time for ts in trajectory])
+
 class UniverseHandler(mda.Universe):
     """
     Wrapper around mda.Universe which allows for
     some smart selections and exposes some useful
     properties.
     """
-    def __init__(self, mol_names, *args, **kwargs):
+    def __init__(self, mol_names, *args, in_memory=False, **kwargs):
         super().__init__(*args, **kwargs)
+        if in_memory: # not passed on to mda.Universe, which would count the time from 0
+            transfer_to_memory(self)
 
         # guess bonds, if missing from the topology.
         try:
@@ -144,7 +180,7 @@ class UniverseHandler(mda.Universe):
             molecule = self.select_atoms(f"molnum {idxs[0]}")
             bonds = [tuple(indices) for indices in molecule.bonds.indices]
             eles = [self.mass_to_element(mass) for mass in molecule.masses]
-            lengths = {bond: length/10. for bond, length in zip(bonds, molecule.bonds.values())}
+            lengths = {bond: length * ANGSTROM_TO_NM for bond, length in zip(bonds, molecule.bonds.values())}
             g = nx.Graph()
             g.add_edges_from(bonds)
             nx.set_edge_attributes(g, lengths, 'length')

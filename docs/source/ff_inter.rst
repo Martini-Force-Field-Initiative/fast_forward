@@ -87,7 +87,7 @@ given below.
 
 The ``-dists`` and ``-dist-matrix`` flags ensure that ``.dat`` files are written out for each interaction and
 inter-bead distance in the molecule. These files are designed to be compatible later with the ``ff_assess`` subprogram.
-Both the time series data file, and a time-averaged distribution of the data are written.
+The header line of each file gives the units: Å for distances, ° for angles and dihedrals.
 
 The ``-plots`` flag generates a plot of the time-averaged interaction distributions, also showing how the subprogram has
 fitted them. This may be useful for debugging poorly-fitted parameters during later optimisation.

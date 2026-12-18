@@ -7,14 +7,15 @@ import sys
 from glob import glob
 from pathlib import Path
 import numpy as np
-import MDAnalysis as mda
 import vermouth.forcefield
 import fast_forward
-from fast_forward.interaction_distribution import interaction_distribution
+from fast_forward.interaction_distribution import (interaction_time_series, save_interaction, read_distribution,
+                                                   reference_comparison, DistributionFileError)
+from fast_forward.universe_handler import load_in_memory, frame_times
 from fast_forward.itp_to_ag import ITPInteractionMapper
 from fast_forward.itp_parser_sub import read_itp
 from fast_forward.interaction_plots import make_distribution_plot, make_matrix_plot, make_distances_distribution_plot
-from fast_forward.score import hellinger, score_matrix, calc_score
+from fast_forward.score import score_matrix, compare_distributions
 from fast_forward.sasa import REFERENCE, surface_statistic
 from fast_forward.sasa_assessment import assess_sasa
 from fast_forward.report import report_interactions, report_distances
@@ -90,9 +91,9 @@ def _main():
 
     # load trajectory
     if args.tprfile:
-        u = mda.Universe(args.tprfile, args.trajfile, in_memory=True)
+        u = load_in_memory(args.tprfile, args.trajfile)
     else:
-        u = mda.Universe(args.trajfile, in_memory=True)
+        u = load_in_memory(args.trajfile)
 
     if args.plots:
         plot_data = defaultdict(dict) # initialize only if needed
@@ -119,9 +120,7 @@ def _main():
             interaction_groups, _, _ = interaction_mapper.get_interactions_group(molname)
             for inter_type in ['bonds', 'angles', 'dihedrals']:
                 for group_name, pair_idxs in interaction_groups[inter_type].items():
-                    distr, _ = interaction_distribution(u, inter_type, pair_idxs, group_name, args.prefix, save=args.distribution_data)
-                    # calculate simulation distribution
-                    probs = distr.T[1]
+                    series = interaction_time_series(u, inter_type, pair_idxs)
                     # read in reference distribution
                     reference_name = f"{args.prefix}{group_name}_{inter_type}_distr.dat"
                     try:
@@ -133,19 +132,18 @@ def _main():
                                     "actual prefix.")
                         raise FileNotFoundError(msg) from None
 
-                    reference_data = np.genfromtxt(ref_file)
-                    # calculate hellinger distance between simulated and reference distributions
-                    h_score = hellinger(probs/probs.sum(), reference_data.T[1] / reference_data.T[1].sum())
-                    h_score_dict[inter_type][group_name] = h_score
-
-                    score = calc_score(
-                        reference_data.T[1]/ reference_data.T[1].sum(), probs/probs.sum(), 
-                        [args.hellinger_weight, 1-args.hellinger_weight], inter_type
-                        )
-                    score_dict[inter_type][group_name] = score
+                    reference_data = read_distribution(ref_file)
+                    # simulated distribution on the bins of the reference, extended to cover the simulation
+                    x, ref_probs, probs = reference_comparison(reference_data, series, inter_type, group_name)
+                    if args.distribution_data:
+                        save_interaction(args.distribution_data, args.prefix, group_name, inter_type, series,
+                                         np.column_stack([x, probs]), frame_times(u.trajectory))
+                    # Hellinger distance and score between the simulated and reference distributions
+                    h_score_dict[inter_type][group_name], score_dict[inter_type][group_name] = compare_distributions(
+                        ref_probs, probs, x, [args.hellinger_weight, 1-args.hellinger_weight])
                     if args.plots:
-                        plot_data[inter_type][group_name] = {"x": reference_data.T[0],
-                                                         "Reference": reference_data.T[1],
+                        plot_data[inter_type][group_name] = {"x": x,
+                                                         "Reference": ref_probs,
                                                          'Simulated': probs}
         if args.plots:
             make_distribution_plot(plot_data, args.plot_data, name=f'{args.plots}/interaction_distributions_{molname}')
@@ -199,7 +197,7 @@ def _main():
 def main():
     try:
         _main()
-    except FileNotFoundError as err:
+    except (FileNotFoundError, DistributionFileError) as err:
         sys.exit(f"Error: {err}")
 
 if __name__ == '__main__':

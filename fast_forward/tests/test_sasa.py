@@ -2,7 +2,6 @@
 Tests of the SASA calculation (fast_forward.sasa) and its use in ff_map and ff_assess that need
 sassy; they are skipped without it. The tests without sassy are in test_sasa_core.py.
 """
-import os
 import re
 import shutil
 import subprocess
@@ -23,11 +22,20 @@ needs_data = pytest.mark.skipif(not HAVE_EXAMPLES_DATA, reason=MISSING_EXAMPLES_
 from fast_forward.sasa import MoleculeSASA  # noqa: E402
 
 
+def _series(path):
+    """
+    SASA time series file (time, then one column per molecule) as the pooled series:
+    all frames of the first molecule, then of the second, ...
+    """
+    return np.loadtxt(path, ndmin=2)[:, 1:].T.ravel()
+
+
 def _bead_sasa(directory, mol="GSH", suffix="sasa.dat"):
     """{bead name: SASA time series (or distribution, suffix 'sasa_distr.dat')} of the real beads, via the bead table"""
     from fast_forward.sasa import read_bead_table
     rows = read_bead_table(Path(directory) / f"{mol}_sasa_beads.dat")
-    return {row.label: np.loadtxt(Path(directory) / row.file.replace("sasa_distr.dat", suffix))
+    load = _series if suffix == "sasa.dat" else np.loadtxt
+    return {row.label: load(Path(directory) / row.file.replace("sasa_distr.dat", suffix))
             for row in rows if not row.dummy}
 
 
@@ -51,7 +59,13 @@ def test_molecule_sasa_aa(tmp_path):
     assert series.shape == (u.trajectory.n_frames,)
     # glutathione, as a single molecule, has a SASA of a few nm^2
     assert np.all((series > 3) & (series < 10))
-    assert np.allclose(np.loadtxt(tmp_path / "test_GSH_sasa.dat"), series)
+    assert np.allclose(_series(tmp_path / "test_GSH_sasa.dat"), series)
+    # time in the first column, one column per molecule
+    saved = np.loadtxt(tmp_path / "test_GSH_sasa.dat")
+    assert saved.shape == (u.trajectory.n_frames, 2)
+    assert np.allclose(saved[:, 0], [ts.time / 1000 for ts in u.trajectory]) # ps -> ns
+    header = (tmp_path / "test_GSH_sasa.dat").read_text(encoding='utf-8').splitlines()[0]
+    assert header == "# time [ns]   sasa [nm²], one column per molecule (1)"
     assert np.allclose(np.loadtxt(tmp_path / "test_GSH_sasa_distr.dat"), distr)
     assert np.allclose(mol_sasa.sasa.results.body_sasa.ravel(), series)
 
@@ -149,7 +163,7 @@ def test_ff_map_ff_assess_sasa(tmp_path):
     assert table[1:] == [f"{k}  {bead}  real  GSH_1_{bead}_sasa_distr.dat" for k, bead in enumerate(beads, 1)]
     ref_beads = _bead_sasa(ref)
     assert list(ref_beads) == beads
-    assert np.allclose(sum(ref_beads.values()), np.loadtxt(ref / "GSH_sasa.dat"))
+    assert np.allclose(sum(ref_beads.values()), _series(ref / "GSH_sasa.dat"))
     # the mapped structure has one bead per bead of the CG molecule
     assert mda.Universe(str(ref / "GSH_sasa_mapped.pdb")).atoms.n_atoms == 6
 
@@ -194,7 +208,12 @@ def test_ff_map_ff_assess_sasa(tmp_path):
     assert (tmp_path / "sasa_bead_distributions_GSH.png").is_file()
     cg_beads = _bead_sasa(dists)
     assert list(cg_beads) == beads
-    assert np.allclose(sum(cg_beads.values()), np.loadtxt(dists / "GSH_sasa.dat"))
+    assert np.allclose(sum(cg_beads.values()), _series(dists / "GSH_sasa.dat"))
+    # the CG distributions are saved on the bins they are compared on: those of the reference
+    for name in ["GSH_sasa_distr.dat"] + [f"GSH_1_{bead}_sasa_distr.dat" for bead in beads]:
+        cg_x, ref_x = np.loadtxt(dists / name)[:, 0], np.loadtxt(ref / name)[:, 0]
+        start = np.argmin(np.abs(cg_x - ref_x[0]))
+        assert np.allclose(cg_x[start:start + len(ref_x)], ref_x), name
 
 
 @needs_data
@@ -243,7 +262,7 @@ def _run_ff_map_beads(map_file, outdir, extra=()):
               '-mols', 'LIG:GSH', '-o', 'mapped.xtc', '-sasa', str(outdir), *extra]
     proc = subprocess.run(ff_map, cwd=outdir, timeout=600, capture_output=True, text=True, env=ENV)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    return proc, np.loadtxt(outdir / "GSH_sasa.dat"), _bead_sasa(outdir)
+    return proc, _series(outdir / "GSH_sasa.dat"), _bead_sasa(outdir)
 
 
 def _modified_map(path, edit):
