@@ -45,6 +45,8 @@ Options
   -precision PRECISION  Precision of variables written to itp (default: 3)
   -max-dihedral MAX_DIHEDRAL
                         Maximum multiplicity of dihedral to try stacking during dihedral fitting (default: 10)
+  -force-proper         Force the dihedral fitter to use stacked proper dihedrals and ignore fit statistics. See docs.
+                        (default: False)
   -dihedral-scaling DIHEDRAL_SCALING
                         Scale factor for strength of proper dihedral terms from fit to potential (default: 1000.0)
   -interactions {guess,comments,all}
@@ -262,6 +264,13 @@ the underlying distributions to fit the form of `proper dihedral used by gromacs
 Based on fitting statistics, it will use either a series of increasing multiplicity
 dihedrals or a gaussian function to fit the underlying data and determine the correct
 output parameters for an itp file.
+
+The ``-force-proper`` flag skips this proper/improper discrimination and always writes
+stacked proper dihedrals, even for distributions that would otherwise be fitted as an
+improper dihedral. The number of proper terms is still chosen from the fitting statistics,
+up to ``-max-dihedral``. Note that a narrow, single-peaked distribution is reproduced only
+approximately by a sum of cosines, which can introduce spurious side minima in the
+resulting potential, so check the fits (e.g. with ``-plots``) when using this flag.
 
 caveat emptor
 -------------

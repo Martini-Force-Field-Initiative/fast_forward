@@ -90,6 +90,8 @@ def main():
                         help='Precision of variables written to itp')
     parser.add_argument('-max-dihedral', dest='max_dihedral', type=int, default=10,
                         help='Maximum multiplicity of dihedral to try stacking during dihedral fitting')
+    parser.add_argument('-force-proper', default=False, action="store_true",
+                        dest="multi_dihedral", help="Force the dihedral fitter to use stacked proper dihedrals and ignore fit statistics. See docs.")
     parser.add_argument('-dihedral-scaling', dest='dihedral_scaling', type=int, default=1e3,
                         help='Scale factor for strength of proper dihedral terms from fit to potential')
     parser.add_argument('-interactions', dest="int_mode", choices=["guess", "comments", "all"],
@@ -125,6 +127,7 @@ def main():
                                    precision=args.precision,
                                    dihedral_scaling=args.dihedral_scaling,
                                    max_angle_fc=args.max_angle_fc,
+                                   force_proper_dihedrals=args.multi_dihedral,
                                    angle_quartic=args.angle_quartic)
         
         interaction_mapper = ITPInteractionMapper(u, ff.blocks.values(), ff.blocks.keys())
