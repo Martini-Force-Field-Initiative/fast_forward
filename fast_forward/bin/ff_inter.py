@@ -194,9 +194,7 @@ def main():
                     interaction_groups = interaction_mapper.get_pairwise_interaction(molname)
                     for group_name, pair_idxs in interaction_groups[inter_type].items():
                         save = args.distribution_data if args.distribution_data else '.'
-                        distr = interaction_distribution(
-                            u, inter_type, pair_idxs, group_name, args.prefix, save=save
-                        )
+                        interaction_distribution(u, inter_type, pair_idxs, group_name, args.prefix, save=save)
                         pbar.set_postfix_str(molname)
                         pbar.update(1)
     # write out using DeferredFileWriter to back up any existing files of the same names

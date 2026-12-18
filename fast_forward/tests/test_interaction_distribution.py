@@ -45,6 +45,18 @@ def test_save_series_per(tmp_path):
     assert np.loadtxt(tmp_path / "sasa.dat").shape == (3, 2)
 
 
+@pytest.mark.parametrize('n_values, times', [(5, np.arange(2)), (2, np.array([]))])
+def test_save_series_needs_whole_columns(tmp_path, n_values, times):
+    with pytest.raises(ValueError, match="do not fill whole columns"):
+        save_series(tmp_path / "series.dat", np.arange(float(n_values)), 'bonds', times)
+
+
+def test_distribution_warns_about_nan(capsys):
+    distr = distribution(np.array([100.0, np.nan, 120.0]), 'angles', 'A_B_C')
+    assert "1 of 3 values of A_B_C angles" in capsys.readouterr().out
+    assert distr[:, 1].sum() == pytest.approx(1) # 1° bins: only the finite values
+
+
 def test_in_memory_keeps_start_time(tmp_path):
     """MDAnalysis' in_memory=True counts the time from 0; load_in_memory keeps the time of the trajectory."""
     shifted = tmp_path / "shifted.xtc"
@@ -59,10 +71,12 @@ def test_in_memory_keeps_start_time(tmp_path):
     u = load_in_memory(str(GSH_CG_TPR), str(shifted))
     assert np.allclose([ts.time for ts in u.trajectory], expected)
     assert np.allclose(frame_times(u.trajectory), expected)
-    # frame_times does not move the trajectory
+    # frame_times does not move the trajectory, and does not depend on the current frame
     u.trajectory[3]
-    frame_times(u.trajectory)
+    assert np.allclose(frame_times(u.trajectory), expected)
     assert u.trajectory.ts.frame == 3
+    # read frame by frame from a trajectory that is not in memory
+    assert np.allclose(frame_times(mda.Universe(str(GSH_CG_TPR), str(shifted)).trajectory), expected)
 
 
 @pytest.mark.parametrize('inter_type, values', [('bonds', [4.7, 4.75, 4.9]),

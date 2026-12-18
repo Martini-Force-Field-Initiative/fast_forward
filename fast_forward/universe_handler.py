@@ -90,7 +90,9 @@ def frame_times(trajectory):
         # same as [ts.time for ts in trajectory], but without iterating: it is called for
         # every interaction group (every bead pair with -dist-matrix), and iterating would
         # copy every frame and move the trajectory
-        return trajectory.ts.data.get('time_offset', 0) + trajectory.dt * np.arange(trajectory.n_frames)
+        ts = trajectory.ts
+        start = ts.time - ts.frame * trajectory.dt
+        return start + trajectory.dt * np.arange(trajectory.n_frames)
     return np.array([ts.time for ts in trajectory])
 
 class UniverseHandler(mda.Universe):

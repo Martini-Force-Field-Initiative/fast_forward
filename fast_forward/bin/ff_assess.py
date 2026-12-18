@@ -10,12 +10,12 @@ import numpy as np
 import vermouth.forcefield
 import fast_forward
 from fast_forward.interaction_distribution import (interaction_time_series, save_interaction, read_distribution,
-                                                   DistributionFileError)
+                                                   reference_comparison, DistributionFileError)
 from fast_forward.universe_handler import load_in_memory, frame_times
 from fast_forward.itp_to_ag import ITPInteractionMapper
 from fast_forward.itp_parser_sub import read_itp
 from fast_forward.interaction_plots import make_distribution_plot, make_matrix_plot, make_distances_distribution_plot
-from fast_forward.score import hellinger, score_matrix, calc_score, reference_comparison
+from fast_forward.score import score_matrix, compare_distributions
 from fast_forward.sasa import REFERENCE, surface_statistic
 from fast_forward.sasa_assessment import assess_sasa
 from fast_forward.report import report_interactions, report_distances
@@ -134,19 +134,13 @@ def _main():
 
                     reference_data = read_distribution(ref_file)
                     # simulated distribution on the bins of the reference, extended to cover the simulation
-                    x, ref_probs, probs = reference_comparison(reference_data, series)
+                    x, ref_probs, probs = reference_comparison(reference_data, series, inter_type, group_name)
                     if args.distribution_data:
                         save_interaction(args.distribution_data, args.prefix, group_name, inter_type, series,
                                          np.column_stack([x, probs]), frame_times(u.trajectory))
-                    # calculate hellinger distance between simulated and reference distributions
-                    h_score = hellinger(probs/probs.sum(), ref_probs / ref_probs.sum())
-                    h_score_dict[inter_type][group_name] = h_score
-
-                    score = calc_score(
-                        ref_probs / ref_probs.sum(), probs/probs.sum(), x,
-                        [args.hellinger_weight, 1-args.hellinger_weight]
-                        )
-                    score_dict[inter_type][group_name] = score
+                    # Hellinger distance and score between the simulated and reference distributions
+                    h_score_dict[inter_type][group_name], score_dict[inter_type][group_name] = compare_distributions(
+                        ref_probs, probs, x, [args.hellinger_weight, 1-args.hellinger_weight])
                     if args.plots:
                         plot_data[inter_type][group_name] = {"x": x,
                                                          "Reference": ref_probs,

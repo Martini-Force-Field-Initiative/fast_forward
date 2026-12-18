@@ -8,11 +8,11 @@ the bead table ``<prefix><mol>_sasa_beads.dat`` of ``ff_map``, and their names a
 from collections import defaultdict
 from pathlib import Path
 import numpy as np
-from fast_forward.interaction_distribution import read_distribution
+from fast_forward.interaction_distribution import read_distribution, reference_comparison
 from fast_forward.interaction_plots import make_distribution_plot
 from fast_forward.report import report_sasa
 from fast_forward.sasa import MoleculeSASA, REFERENCE, read_bead_table
-from fast_forward.score import hellinger, calc_score, reference_comparison
+from fast_forward.score import compare_distributions
 
 
 def score_sasa(x, ref_probs, probs, hellinger_weight):
@@ -41,8 +41,7 @@ def score_sasa(x, ref_probs, probs, hellinger_weight):
         # NaN would compare unequal to 0 and slip into the scores and their mean
         if not (np.all(np.isfinite(distr)) and distr.sum() > 0):
             return None
-    h_score = hellinger(probs/probs.sum(), ref_probs/ref_probs.sum())
-    score = calc_score(ref_probs/ref_probs.sum(), probs/probs.sum(), x, [hellinger_weight, 1-hellinger_weight])
+    h_score, score = compare_distributions(ref_probs, probs, x, [hellinger_weight, 1-hellinger_weight])
     # e.g. a reference in a single bin has no spread, so the mean difference is NaN
     if not (np.isfinite(h_score) and np.isfinite(score)):
         return None
@@ -105,8 +104,9 @@ def assess_bead_sasa(mol_sasa, reference_dir, hellinger_weight):
     ``<prefix><mol>_sasa_beads.dat`` in ``reference_dir``). Without a bead table, or with
     a different number of beads, no bead is assessed; beads that are dummies in the
     reference, or with an empty or invalid distribution, are skipped. Every case is warned
-    about. The distribution of every assessed bead in ``mol_sasa.bead_distributions`` is
-    replaced by its distribution on the bins it is compared on, as saved by ``-dists``.
+    about. The distribution of every bead with a reference in ``mol_sasa.bead_distributions``
+    is replaced by its distribution on the bins it is compared on, as saved by ``-dists``;
+    beads without a reference keep their own bins.
 
     Returns
     -------
@@ -132,7 +132,8 @@ def assess_bead_sasa(mol_sasa, reference_dir, hellinger_weight):
         if not ref_file.is_file():
             missing.append(f"{name} ({row.file})")
             continue
-        x, ref_probs, probs = reference_comparison(read_distribution(ref_file), series)
+        x, ref_probs, probs = reference_comparison(read_distribution(ref_file), series, 'sasa',
+                                                   f"{molname} {name}")
         mol_sasa.bead_distributions[k] = np.column_stack([x, probs])
         result = score_sasa(x, ref_probs, probs, hellinger_weight)
         if result is None:
@@ -208,7 +209,7 @@ def assess_sasa(universe, blocks, file_map, reference_dir, prefix="", hellinger_
         mol_sasa.set_cg_beads(block) # the SASA of every bead (without dummies)
         # simulated distribution on the bins of the reference, extended to cover the simulation;
         # also saved with -dists, so that it lines up with the reference
-        x, ref_probs, probs = reference_comparison(read_distribution(ref_file), mol_sasa.series)
+        x, ref_probs, probs = reference_comparison(read_distribution(ref_file), mol_sasa.series, 'sasa', molname)
         mol_sasa.distribution = np.column_stack([x, probs])
         result = score_sasa(x, ref_probs, probs, hellinger_weight)
         if result is None:
@@ -222,20 +223,21 @@ def assess_sasa(universe, blocks, file_map, reference_dir, prefix="", hellinger_
                 mol_sasa.write_cg_surface(reference_dir=reference_dir, outdir=distribution_data or ".",
                                           statistic=sasa_stat)
 
-            # also puts the bead distributions on the bins they are compared on
-            beads, bead_plot_data = assess_bead_sasa(mol_sasa, reference_dir, hellinger_weight)
-            if beads:
-                bead_results[molname] = beads
-            if plots and bead_plot_data:
-                make_distribution_plot(bead_plot_data, plot_data, name=f'{plots}/sasa_bead_distributions_{molname}',
-                                       data_name=f'plot_data_sasa_beads_{molname}.p')
+        # the beads have their own references: assessed even if the molecule could not be;
+        # also puts the bead distributions on the bins they are compared on, for -dists
+        beads, bead_plot_data = assess_bead_sasa(mol_sasa, reference_dir, hellinger_weight)
+        if beads:
+            bead_results[molname] = beads
+        if plots and bead_plot_data:
+            make_distribution_plot(bead_plot_data, plot_data, name=f'{plots}/sasa_bead_distributions_{molname}',
+                                   data_name=f'plot_data_sasa_beads_{molname}.p')
         if distribution_data:
             mol_sasa.save(distribution_data)
 
-    if not scores:
+    if not (scores or bead_results):
         print("WARNING - No SASA could be assessed.")
         return
-    if plots:
+    if plots and plot_entries:
         make_distribution_plot(plot_entries, plot_data, name=f'{plots}/sasa_distributions',
                                data_name='plot_data_sasa.p')
     report_sasa(h_scores, scores, means, bead_results)

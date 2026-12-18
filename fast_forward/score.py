@@ -1,5 +1,5 @@
 import numpy as np
-from fast_forward.interaction_distribution import interaction_time_series, common_grid, read_distribution
+from fast_forward.interaction_distribution import interaction_time_series, read_distribution, reference_comparison
 from fast_forward.itp_to_ag import find_mol_indices
 from collections import defaultdict
 
@@ -9,39 +9,9 @@ def hellinger(p,q):
 def std_dev_hist(hist, centres):
     return np.sqrt(np.cov(centres, aweights=hist, bias=True))
 
-def reference_comparison(reference_data, series):
-    """
-    Histogram ``series`` on the bins of a reference distribution, extended to cover the
-    series (see :func:`~fast_forward.interaction_distribution.common_grid`), so that
-    simulated values outside of the reference range count against the score instead
-    of being dropped. The reference is zero in the added bins.
-
-    Parameters
-    ----------
-    reference_data : np.ndarray
-        (n_bins, 2) reference distribution: bin centre, probability density
-    series : np.ndarray
-        simulated values, e.g. a time series
-
-    Returns
-    -------
-    x : np.ndarray
-        bin centres of the common bins
-    ref_probs : np.ndarray
-        reference probability density on these bins
-    sim_probs : np.ndarray
-        simulated probability density on these bins
-    """
-    edges, ref_bins = common_grid(reference_data.T[0], series)
-    ref_probs = np.zeros(len(edges) - 1)
-    ref_probs[ref_bins] = reference_data.T[1]
-    sim_probs, _ = np.histogram(series, bins=edges, density=True)
-    x = edges[:-1] + np.diff(edges) / 2
-    return x, ref_probs, sim_probs
-
-def calc_score(ref, test, centres, weights=None):
+def compare_distributions(ref, test, centres, weights=None):
     '''
-    Compute the score between two distributions.
+    Hellinger distance and score between two distributions on the same bins.
     The score is a weighted sum of the Hellinger distance and the difference in means of the distributions
     normalized by the standard deviation of the reference distribution. If mean is outside of the standard deviation
     of the reference distribution, it is capped at 1.
@@ -49,9 +19,9 @@ def calc_score(ref, test, centres, weights=None):
     Parameters
     ----------
     ref : np.ndarray
-        Reference distribution.
+        Reference distribution; normalized here.
     test : np.ndarray
-        Test distribution, on the same bins.
+        Test distribution, on the same bins; normalized here.
     centres : np.ndarray
         Bin centres of both distributions.
     weights : list
@@ -59,21 +29,29 @@ def calc_score(ref, test, centres, weights=None):
 
     Returns
     -------
-    float
-        Score between the two distributions, between [0, 1].
+    tuple of float
+        (Hellinger distance, score), both between [0, 1]; NaN if a distribution is
+        empty or not finite.
     '''
     if weights is None:
         weights = [0.7, 0.3]
 
-    ref = ref / np.sum(ref) if np.sum(ref) > 0 else ref # normalize distributions
-    test = test / np.sum(test) if np.sum(test) > 0 else test
+    # normalize distributions; an empty one gives NaN scores (np.average would raise on zero weights)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        ref = ref / np.sum(ref)
+        test = test / np.sum(test)
 
     mean_diff = np.average(centres, weights=ref) - np.average(centres, weights=test)
     mean_diff_norm = mean_diff / (2 * std_dev_hist(ref, centres)) # normalize mean difference by standard deviation of reference distribution
     mean_diff_norm = np.min([np.abs(mean_diff_norm), 1]) # 1 as maximum penalty
 
-    score = hellinger(ref, test) * weights[0] + mean_diff_norm * weights[1] # score is a weighted sum of Hellinger distance and mean difference normalized by standard deviation
-    return np.round(score, 2)
+    h_score = hellinger(ref, test)
+    score = h_score * weights[0] + mean_diff_norm * weights[1] # score is a weighted sum of Hellinger distance and mean difference normalized by standard deviation
+    return h_score, np.round(score, 2)
+
+def calc_score(ref, test, centres, weights=None):
+    '''Score between two distributions on the same bins, see :func:`compare_distributions`.'''
+    return compare_distributions(ref, test, centres, weights)[1]
 
 def score_matrix(molname, block, universe, file_map: dict, file_prefix: str, hellinger_weight=0.7, include_constraints=False):
     """
@@ -137,7 +115,7 @@ def score_matrix(molname, block, universe, file_map: dict, file_prefix: str, hel
 
             reference_data = read_distribution(ref_file)
             # simulated distribution on the bins of the reference, extended to cover the simulation
-            x, ref_probs, probs = reference_comparison(reference_data, series)
+            x, ref_probs, probs = reference_comparison(reference_data, series, 'distances', group_name)
 
             # if the distance is constrained, the mean difference is weighted more
             if {node1, node2} in constraints and not include_constraints:

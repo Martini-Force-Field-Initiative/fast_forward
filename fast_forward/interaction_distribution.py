@@ -126,7 +126,8 @@ def distribution(series, inter_type, name="", bins=None):
     Distribution of the values of an interaction (or of the SASA) in ``bins``, by default
     those of :func:`bins_for`: fixed for angles and dihedrals, else spanning the values.
 
-    Values outside of fixed or given bins are not counted; a warning reports how many.
+    Values outside of fixed or given bins, and values that are not finite (NaN), are not
+    counted; a warning reports how many.
 
     Parameters
     ----------
@@ -147,14 +148,47 @@ def distribution(series, inter_type, name="", bins=None):
     series = np.asarray(series)
     if bins is None:
         bins = bins_for(inter_type, series)
-    outside = np.count_nonzero((series < bins[0]) | (series > bins[-1]))
+    # NaN fails both comparisons, so count what is inside: np.histogram drops the rest
+    outside = series.size - np.count_nonzero((series >= bins[0]) & (series <= bins[-1]))
     if outside:
         label = f"{name} {inter_type}" if name else inter_type
-        print(f"WARNING - {outside} of {len(series)} values of {label} lie outside of the histogram range "
-              f"({bins[0]:g} to {bins[-1]:g}) and are ignored in the distribution.")
+        print(f"WARNING - {outside} of {series.size} values of {label} lie outside of the histogram range "
+              f"({bins[0]:g} to {bins[-1]:g}) or are not finite, and are ignored in the distribution.")
     probs, edges = np.histogram(series, density=True, bins=bins)
     center_points = edges[:-1] + np.diff(edges) / 2.
     return np.transpose((center_points, probs))
+
+def reference_comparison(reference_data, series, inter_type="", name=""):
+    """
+    Distribution of ``series`` on the bins of a reference distribution, extended to cover
+    the series (see :func:`common_grid`), so that simulated values outside of the
+    reference range count against the score instead of being dropped. The reference is
+    zero in the added bins.
+
+    Parameters
+    ----------
+    reference_data : np.ndarray
+        (n_bins, 2) reference distribution: bin centre, probability density
+    series : np.ndarray
+        simulated values, e.g. a time series
+    inter_type, name : str
+        interaction type and name of the interaction group or molecule, for the warning
+        about values that are not finite (see :func:`distribution`)
+
+    Returns
+    -------
+    x : np.ndarray
+        bin centres of the common bins
+    ref_probs : np.ndarray
+        reference probability density on these bins
+    sim_probs : np.ndarray
+        simulated probability density on these bins
+    """
+    edges, ref_bins = common_grid(reference_data.T[0], series)
+    x, sim_probs = distribution(series, inter_type, name, bins=edges).T
+    ref_probs = np.zeros(len(x))
+    ref_probs[ref_bins] = reference_data.T[1]
+    return x, ref_probs, sim_probs
 
 def save_series(fname, series, inter_type, times, per="occurrence"):
     """
@@ -175,9 +209,19 @@ def save_series(fname, series, inter_type, times, per="occurrence"):
         (n_frames,) time of every frame (ps, as MDAnalysis gives it); written in ns
     per : str
         what one column is, for the header
+
+    Raises
+    ------
+    ValueError
+        if there are no frames, or the number of values is not a multiple of the
+        number of frames
     """
     times = np.asarray(times) * PS_TO_NS
-    columns = np.asarray(series).reshape(-1, len(times))
+    series = np.asarray(series)
+    if len(times) == 0 or series.size % len(times):
+        raise ValueError(f"Cannot write the {inter_type} time series to {fname}: {series.size} values "
+                         f"do not fill whole columns of {len(times)} frames.")
+    columns = series.reshape(-1, len(times))
     unit = INTERACTIONS[inter_type]['unit']
     header = f"time [ns]   {inter_type} [{unit}], one column per {per} ({len(columns)})"
     np.savetxt(fname, np.column_stack([times, columns.T]), header=header, encoding='utf-8')
@@ -226,7 +270,7 @@ def save_interaction(save, prefix, group_name, inter_type, time_series, distr, t
     save_series(f"{stem}.dat", time_series, inter_type, times)
     save_distribution(f"{stem}_distr.dat", distr, inter_type)
 
-def interaction_distribution(u, inter_name, pair_idxs, group_name="", prefix="", save=None, parameters=[],
+def interaction_distribution(u, inter_name, pair_idxs, group_name="", prefix="", save=None, parameters=None,
                              bins=None):
     """
     Distribution of an interaction over the trajectory of ``u`` or, for virtual sites,

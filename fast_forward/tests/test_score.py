@@ -2,8 +2,9 @@
 import numpy as np
 import pytest
 
-from fast_forward.interaction_distribution import bins_for, common_grid, distribution, edges_from_centres
-from fast_forward.score import calc_score, hellinger, reference_comparison
+from fast_forward.interaction_distribution import (bins_for, common_grid, distribution, edges_from_centres,
+                                                   reference_comparison)
+from fast_forward.score import calc_score, compare_distributions, hellinger
 
 
 def _centres(edges):
@@ -98,3 +99,21 @@ def test_calc_score():
     # far away: the mean term is capped at 1
     far = np.exp(-0.5 * ((centres - 9) / 0.5) ** 2)
     assert calc_score(ref, far, centres, [0, 1]) == 1
+
+
+def test_compare_distributions():
+    centres = np.arange(10.0)
+    ref = np.exp(-(centres - 4) ** 2)
+    test = np.exp(-(centres - 5) ** 2)
+    h_score, score = compare_distributions(ref, test, centres, [0.5, 0.5])
+    assert h_score == hellinger(ref / ref.sum(), test / test.sum())
+    assert score == calc_score(ref, test, centres, [0.5, 0.5])
+
+
+@pytest.mark.parametrize('empty', ['ref', 'test'])
+def test_compare_empty_distribution(empty):
+    """An empty distribution gives NaN scores, not an error."""
+    centres = np.arange(10.0)
+    gauss = np.exp(-(centres - 4) ** 2)
+    ref, test = (np.zeros(10), gauss) if empty == 'ref' else (gauss, np.zeros(10))
+    assert np.isnan(compare_distributions(ref, test, centres)).all()

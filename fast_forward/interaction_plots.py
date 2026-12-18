@@ -61,15 +61,16 @@ def _plotter(data: dict, title: str, inter_type: str, ax, y_lower_threshold: flo
             if significant_indices.size > 0: # Only update if we found significant data
                 x_min = np.min([x_min, data['x'][np.min(significant_indices)]])
                 x_max = np.max([x_max, data['x'][np.max(significant_indices)]])
+    bin_width = data['x'][1] - data['x'][0] if len(data['x']) > 1 else 0
+    # the outer edges of the bins
+    x_low, x_high = data['x'][0] - bin_width / 2, data['x'][-1] + bin_width / 2
     if x_min <= x_max:
         # relative to the shown range, so it looks the same in Å, ° and nm²
-        bin_width = data['x'][1] - data['x'][0] if len(data['x']) > 1 else 0
         x_pad = max(ZOOM_MARGIN * (x_max - x_min), bin_width)
         # but not beyond the bins, e.g. past +-180° for dihedrals
-        ax.set_xlim(max(x_min - x_pad, data['x'][0] - bin_width / 2),
-                    min(x_max + x_pad, data['x'][-1] + bin_width / 2))
+        ax.set_xlim(max(x_min - x_pad, x_low), min(x_max + x_pad, x_high))
     else: # no zoom, or nothing significant to zoom to
-        ax.set_xlim(data['x'][0], data['x'][-1])
+        ax.set_xlim(x_low, x_high)
 
     if show_legend:
         ax.legend()
